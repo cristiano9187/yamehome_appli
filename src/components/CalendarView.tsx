@@ -852,6 +852,48 @@ export default function CalendarView({
     return 'free';
   };
 
+  /**
+   * Alternance foncé/clair par logement sur la semaine mobile affichée.
+   * Deux résas qui se suivent (sortie = entrée) reçoivent des teintes différentes.
+   */
+  const mobileWeekShadeMap = useMemo(() => {
+    const map = new Map<string, 0 | 1>();
+    for (const group of groupedUnits) {
+      for (const unit of group.units) {
+        const refs: { key: string; start: string }[] = [];
+        const seen = new Set<string>();
+        for (const date of mobileWeekDays) {
+          const booking = getBookingForUnitAndDay(unit.slug, date);
+          if (!booking) continue;
+          const dateStr = getLocalDateString(date);
+          const seg = getActiveSegmentForCell(booking, unit.slug, dateStr);
+          const bookingId = booking.id || booking.receiptId;
+          if (!bookingId || !seg?.id) continue;
+          const key = `${unit.slug}|${bookingId}|${seg.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          refs.push({ key, start: seg.startDate || dateStr });
+        }
+        refs.sort((a, b) => a.start.localeCompare(b.start) || a.key.localeCompare(b.key));
+        refs.forEach((ref, i) => map.set(ref.key, (i % 2) as 0 | 1));
+      }
+    }
+    return map;
+  }, [groupedUnits, mobileWeekDays, receipts]);
+
+  const getMobileOccupiedShadeIndex = (unitSlug: string, date: Date): 0 | 1 => {
+    const booking = getBookingForUnitAndDay(unitSlug, date);
+    if (!booking) return 0;
+    const dateStr = getLocalDateString(date);
+    const seg = getActiveSegmentForCell(booking, unitSlug, dateStr);
+    const bookingId = booking.id || booking.receiptId;
+    if (!bookingId || !seg?.id) return 0;
+    return mobileWeekShadeMap.get(`${unitSlug}|${bookingId}|${seg.id}`) ?? 0;
+  };
+
+  const getMobileOccupiedCellClass = (unitSlug: string, date: Date): string =>
+    getMobileOccupiedShadeIndex(unitSlug, date) === 0 ? 'bg-[#2B4B8C]' : 'bg-[#8FA3C9]';
+
   const mobileDayStats = useMemo(() => {
     let occupied = 0;
     let blocked = 0;
@@ -1462,8 +1504,12 @@ export default function CalendarView({
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-wide text-gray-500 px-0.5">
-                <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#2B4B8C]" /> Occupé</span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[9px] font-bold uppercase tracking-wide text-gray-500 px-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#2B4B8C]" />
+                  <span className="w-2.5 h-2.5 rounded-sm bg-[#8FA3C9]" />
+                  Occupé (teintes = résas différentes)
+                </span>
                 <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-400" /> Bloqué</span>
                 {viewMode === 'cleaning' && (
                   <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-teal-500" /> Ménage</span>
@@ -1545,13 +1591,25 @@ export default function CalendarView({
                           <Info size={11} className="shrink-0 text-gray-400" aria-hidden />
                         </span>
                       </button>
-                      {mobileWeekDays.map((date) => {
+                      {mobileWeekDays.map((date, dayIdx) => {
                         const dateStr = getLocalDateString(date);
                         const kind = getMobileCellKind(unit.slug, date);
                         const selected = dateStr === mobileDayStr;
+                        const shade = kind === 'occupied' ? getMobileOccupiedShadeIndex(unit.slug, date) : 0;
+                        const prevDate = dayIdx > 0 ? mobileWeekDays[dayIdx - 1] : null;
+                        const prevKind = prevDate ? getMobileCellKind(unit.slug, prevDate) : null;
+                        const prevShade =
+                          prevKind === 'occupied' && prevDate
+                            ? getMobileOccupiedShadeIndex(unit.slug, prevDate)
+                            : null;
+                        const reservationHandoff =
+                          kind === 'occupied' &&
+                          prevKind === 'occupied' &&
+                          prevShade !== null &&
+                          prevShade !== shade;
                         const cellClass =
                           kind === 'occupied'
-                            ? 'bg-[#2B4B8C]'
+                            ? getMobileOccupiedCellClass(unit.slug, date)
                             : kind === 'blocked'
                               ? 'bg-red-400'
                               : kind === 'cleaning'
@@ -1561,7 +1619,9 @@ export default function CalendarView({
                           <button
                             key={`${unit.slug}-${dateStr}`}
                             type="button"
-                            aria-label={`${unit.shortName} ${dateStr} ${kind}`}
+                            aria-label={`${unit.shortName} ${dateStr} ${kind}${
+                              reservationHandoff ? ' (changement de réservation)' : ''
+                            }`}
                             onClick={() => {
                               setMobileDay(date);
                               if (viewMode === 'reservations') {
@@ -1581,7 +1641,7 @@ export default function CalendarView({
                             }}
                             className={`h-9 m-0.5 rounded-md touch-manipulation ${cellClass} ${
                               selected ? 'ring-2 ring-offset-1 ring-[#2B4B8C]' : ''
-                            }`}
+                            } ${reservationHandoff ? 'ring-1 ring-white/90' : ''}`}
                           />
                         );
                       })}
@@ -1655,7 +1715,9 @@ export default function CalendarView({
                           <span
                             className={`mt-1 w-2.5 h-2.5 rounded-sm shrink-0 ${
                               kind === 'occupied'
-                                ? 'bg-[#2B4B8C]'
+                                ? getMobileOccupiedShadeIndex(unit.slug, mobileDay) === 0
+                                  ? 'bg-[#2B4B8C]'
+                                  : 'bg-[#8FA3C9]'
                                 : kind === 'blocked'
                                   ? 'bg-red-400'
                                   : kind === 'cleaning'
