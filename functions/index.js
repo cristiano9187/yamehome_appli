@@ -23,6 +23,7 @@ const { handleWhatsAppProspectFeed } = require('./whatsappProspectFeed');
 const { handleWhatsAppAdminNote } = require('./whatsappAdminNote');
 const { handleWhatsAppProspectContext } = require('./whatsappProspectContext');
 const { handleWhatsAppMediaProofExtract } = require('./whatsappMediaProofExtract');
+const { handleWhatsAppReceiptLookup } = require('./whatsappReceiptLookup');
 const {
   ALLOWED_CALENDAR_SLUGS,
   resolveApartmentName,
@@ -294,6 +295,34 @@ exports.whatsappProspectLookup = onRequest(
       res.status(result.status).json(result.body);
     } catch (e) {
       logger.error('[whatsappProspectLookup] handler', e.message || e);
+      res.status(500).json({ ok: false, error: 'internal' });
+    }
+  }
+);
+
+/**
+ * Reçus + archives par téléphone WhatsApp (séjour en cours / à venir / passé).
+ * GET/POST ?phone= — auth X-Yamehome-Key (même secret que prospects).
+ */
+exports.whatsappReceiptLookup = onRequest(
+  {
+    region: REGION,
+    secrets: [whatsappProspectLookupKey],
+    cors: true,
+    invoker: 'public',
+  },
+  async (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    try {
+      const key = whatsappProspectLookupKey.value();
+      const result = await handleWhatsAppReceiptLookup(db, req, key);
+      res.status(result.status).json(result.body);
+    } catch (e) {
+      logger.error('[whatsappReceiptLookup] handler', e.message || e);
       res.status(500).json({ ok: false, error: 'internal' });
     }
   }
