@@ -7,8 +7,8 @@
 
 const { logger } = require('firebase-functions');
 
-/** App Vercel (homepage GitHub yamehome_appli). */
-const APPLI_BASE_URL = 'https://yamehome-appli.vercel.app';
+/** Domaine prod Appli V3 (custom domain — pas le preview Vercel). */
+const APPLI_BASE_URL = 'https://app.yamehome.com';
 
 /** Destinataire alertes internes réservation / reçu. */
 const TEAM_WHATSAPP_NOTIFY_PHONE = '+237657507671';

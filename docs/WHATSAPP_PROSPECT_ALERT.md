@@ -18,14 +18,14 @@ Quand un document est créé dans Firestore `prospects`, la Cloud Function **`on
 
 Bien, dates, nom client, téléphone, montant (`totalStayPrice` si présent), source, réf. courte, **lien fiche** :
 
-`https://yamehome-appli.vercel.app/?view=prospects&prospectId=<id>`
+`https://app.yamehome.com/?view=prospects&prospectId=<id>`
 
-(handler front dans `App.tsx` — nécessite deploy Vercel/frontend pour ouvrir la fiche).
+(handler front dans `App.tsx`).
 
 ## Reçu (calendrier)
 
 Trigger Firestore `receipts/{id}` → `onReceiptCreatedSendWhatsApp` → même numéro via WAHA.  
-Lien reçu (route existante) : `https://yamehome-appli.vercel.app/?id=<receiptId>`
+Lien reçu (route existante) : `https://app.yamehome.com/?id=<receiptId>`
 
 ## Test local
 
