@@ -8,6 +8,7 @@
 
 const nodemailer = require('nodemailer');
 const { logger } = require('firebase-functions');
+const { phoneToWahaChatId, sendWahaText } = require('./wahaClient');
 
 const SMTP_FROM = 'yamehome.yaounde@gmail.com';
 
@@ -18,20 +19,6 @@ function escapeHtml(s) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function digitsOnly(phone) {
-  return String(phone || '').replace(/\D/g, '');
-}
-
-/** chatId WAHA style `2376…@c.us` (Cameroun 237 par défaut si 9 chiffres). */
-function phoneToWahaChatId(phone) {
-  let d = digitsOnly(phone);
-  if (!d) return null;
-  if (d.startsWith('00')) d = d.slice(2);
-  if (d.length === 9 && d.startsWith('6')) d = `237${d}`;
-  if (d.length < 10) return null;
-  return `${d}@c.us`;
 }
 
 /**
@@ -133,34 +120,7 @@ async function sendTicketAssignedEmail(ticket, smtp, toEmail) {
  * @param {string} text
  */
 async function sendTicketWhatsApp(wahaBaseUrl, wahaApiKey, phone, text) {
-  const base = String(wahaBaseUrl || '').replace(/\/$/, '');
-  const key = String(wahaApiKey || '').trim();
-  const chatId = phoneToWahaChatId(phone);
-  if (!base || !key || !chatId) {
-    return { ok: false, reason: 'waha_not_configured_or_bad_phone' };
-  }
-
-  const res = await fetch(`${base}/api/sendText`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Api-Key': key,
-    },
-    body: JSON.stringify({
-      session: 'default',
-      chatId,
-      text,
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    logger.error('[ticketNotify] WAHA sendText failed', res.status, body.slice(0, 300));
-    return { ok: false, reason: `waha_http_${res.status}` };
-  }
-
-  logger.info(`[ticketNotify] WhatsApp envoyé → ${chatId}`);
-  return { ok: true };
+  return sendWahaText(wahaBaseUrl, wahaApiKey, phone, text, 'ticketNotify');
 }
 
 /**

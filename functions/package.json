@@ -8,7 +8,10 @@
   "type": "commonjs",
   "scripts": {
     "lint": "echo \"No lint configured\"",
+    "test:prospect-whatsapp": "node scripts/test-prospect-whatsapp.js",
+    "test:receipt-whatsapp": "node scripts/test-receipt-whatsapp.js",
     "deploy:prospect-email": "cd .. && firebase deploy --only functions:archive:onProspectCreatedSendEmail",
+    "deploy:receipt-whatsapp": "cd .. && firebase deploy --only functions:archive:onReceiptCreatedSendWhatsApp",
     "deploy:ticket-notify": "cd .. && firebase deploy --only functions:archive:onTicketCreatedNotify"
   },
   "dependencies": {

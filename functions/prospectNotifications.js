@@ -11,9 +11,17 @@
 const nodemailer = require('nodemailer');
 const { getAuth } = require('firebase-admin/auth');
 const { logger } = require('firebase-functions');
+const {
+  sendWahaText,
+  TEAM_WHATSAPP_NOTIFY_PHONE,
+  buildProspectDeepLink,
+} = require('./wahaClient');
 
 /** Doit rester aligné avec submitWebsiteProspect (index.js). */
 const WEBSITE_PROSPECT_AUTHOR_UID = 'yamehome-site-public';
+
+/** Destinataire alerte WhatsApp nouvelle pré-réservation / prospect. */
+const PROSPECT_WHATSAPP_NOTIFY_PHONE = TEAM_WHATSAPP_NOTIFY_PHONE;
 
 const SOURCE_LABELS = {
   FACEBOOK: 'Facebook',
@@ -567,8 +575,97 @@ async function sendProspectConfirmationEmail({ prospectId, data, smtp }) {
   logger.info(`[prospectConfirmEmail] confirmation envoyée à ${prospectEmail} pour ${prospectId}`);
 }
 
+/**
+ * Message WhatsApp court pour alerte interne (équipe).
+ * @param {string} prospectId
+ * @param {Record<string, unknown>} data
+ */
+function buildProspectCreatedWhatsAppText(prospectId, data) {
+  const client =
+    `${String(data.firstName || '').trim()} ${String(data.lastName || '').trim()}`.trim() || '—';
+  const phone = String(data.phone || '').trim() || '—';
+  const apartment = String(data.apartmentName || data.calendarSlug || '').trim() || '—';
+  const startDate = String(data.startDate || '').trim() || '—';
+  const endDate = String(data.endDate || '').trim() || '—';
+  const sourceKey = String(data.source || '');
+  const source = SOURCE_LABELS[sourceKey] || sourceKey || '—';
+  const price =
+    data.totalStayPrice != null && data.totalStayPrice !== ''
+      ? formatMoneyXaf(data.totalStayPrice)
+      : null;
+  const shortId = String(prospectId || '').slice(0, 8) || '—';
+  const link = buildProspectDeepLink(prospectId);
+
+  return [
+    `🏡 *YameHome — nouvelle réservation*`,
+    ``,
+    `*${apartment}*`,
+    `${startDate} → ${endDate}`,
+    `Client : ${client}`,
+    `Tél : ${phone}`,
+    price ? `Montant : ${price}` : null,
+    `Source : ${source}`,
+    `Réf. : ${shortId}`,
+    ``,
+    `Ouvrir la fiche :`,
+    link,
+  ]
+    .filter((l) => l != null)
+    .join('\n');
+}
+
+/**
+ * Alerte WhatsApp à l’équipe (en complément de l’email interne).
+ * N’échoue jamais de façon bloquante pour le flux email.
+ *
+ * @param {object} opts
+ * @param {string} opts.prospectId
+ * @param {Record<string, unknown>} opts.data
+ * @param {string} [opts.wahaBaseUrl]
+ * @param {string} [opts.wahaApiKey]
+ * @param {string} [opts.toPhone] — défaut PROSPECT_WHATSAPP_NOTIFY_PHONE
+ * @param {boolean} [opts.dryRun] — log le texte sans appeler WAHA
+ * @returns {Promise<{ ok: boolean, reason?: string, dryRun?: boolean, text?: string, chatId?: string }>}
+ */
+async function sendProspectCreatedWhatsApp(opts) {
+  const {
+    prospectId,
+    data,
+    wahaBaseUrl,
+    wahaApiKey,
+    toPhone = PROSPECT_WHATSAPP_NOTIFY_PHONE,
+    dryRun = false,
+  } = opts || {};
+
+  const text = buildProspectCreatedWhatsAppText(prospectId, data || {});
+
+  if (dryRun) {
+    logger.info('[prospectWhatsApp] dry-run', { toPhone, text });
+    return { ok: true, dryRun: true, text, toPhone };
+  }
+
+  const result = await sendWahaText(
+    wahaBaseUrl,
+    wahaApiKey,
+    toPhone,
+    text,
+    'prospectWhatsApp'
+  );
+
+  if (!result.ok) {
+    logger.warn(
+      `[prospectWhatsApp] non envoyé prospects/${prospectId} — ${result.reason || 'unknown'}`
+    );
+  }
+
+  return { ...result, text, toPhone };
+}
+
 module.exports = {
   sendProspectCreatedEmail,
   sendProspectConfirmationEmail,
+  sendProspectCreatedWhatsApp,
+  buildProspectCreatedWhatsAppText,
+  PROSPECT_WHATSAPP_NOTIFY_PHONE,
   WEBSITE_PROSPECT_AUTHOR_UID,
 };

@@ -301,10 +301,19 @@ export default function App() {
   });
   
   useEffect(() => {
-    if (window.innerWidth < 768 && (urlParams.has('id') || urlParams.has('menageId'))) {
+    if (window.innerWidth < 768 && (urlParams.has('id') || urlParams.has('menageId') || urlParams.has('prospectId'))) {
       setIsSidebarOpen(false);
     }
   }, []);
+
+  /** Deep-link WhatsApp / partage : `?view=prospects&prospectId=<id>` ouvre la fiche prospect. */
+  useEffect(() => {
+    if (!isAuthReady || !user) return;
+    const prospectId = (urlParams.get('prospectId') || '').trim();
+    if (!prospectId) return;
+    setView('prospects');
+    setProspectUiRequest({ kind: 'edit', prospectId, ts: Date.now() });
+  }, [isAuthReady, user, urlParams]);
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);

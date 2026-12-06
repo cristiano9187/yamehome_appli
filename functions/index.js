@@ -15,7 +15,12 @@ const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
 const { logger } = require('firebase-functions');
-const { sendProspectCreatedEmail, sendProspectConfirmationEmail } = require('./prospectNotifications');
+const {
+  sendProspectCreatedEmail,
+  sendProspectConfirmationEmail,
+  sendProspectCreatedWhatsApp,
+} = require('./prospectNotifications');
+const { sendReceiptCreatedWhatsApp } = require('./receiptNotifications');
 const { detectNewCheckIns, sendCheckInValidatedEmail } = require('./checkInNotifications');
 const { notifyTicketAssignee } = require('./ticketNotifications');
 const { handleWhatsAppProspectLookup } = require('./whatsappProspectLookup');
@@ -361,14 +366,15 @@ exports.whatsappMediaProofExtract = onRequest(
 );
 
 /**
- * Email à chaque création de document dans `prospects` (app agent ou site web).
+ * Email + WhatsApp à chaque création de document dans `prospects` (app agent ou site web).
+ * WhatsApp équipe → +237657507671 via WAHA (même secret que tickets).
  */
 exports.onProspectCreatedSendEmail = onDocumentCreated(
   {
     document: 'prospects/{prospectId}',
     database: DB_ID,
     region: REGION,
-    secrets: [prospectSmtpPass],
+    secrets: [prospectSmtpPass, wahaApiKey],
   },
   async (event) => {
     const prospectIdEarly = event.params?.prospectId;
@@ -380,45 +386,110 @@ exports.onProspectCreatedSendEmail = onDocumentCreated(
     }
     const prospectId = event.params.prospectId;
     const data = snap.data();
-    let pass;
+
+    let pass = '';
     try {
       pass = prospectSmtpPass.value();
     } catch (e) {
       logger.error('[prospectEmail] lecture secret SMTP impossible', e.message || e);
-      return;
     }
     if (!pass || !String(pass).trim()) {
       logger.warn('[prospectEmail] PROSPECT_SMTP_APP_PASSWORD vide — email non envoyé');
+    } else {
+      const smtpCredentials = {
+        user: String(PROSPECT_SMTP_FROM_EMAIL).trim().toLowerCase(),
+        pass: String(pass).trim().replace(/\s/g, ''),
+      };
+
+      try {
+        await sendProspectCreatedEmail({
+          db,
+          adminApp: app,
+          prospectId,
+          data,
+          smtp: smtpCredentials,
+          to: PROSPECT_NOTIFY_EMAIL,
+        });
+      } catch (e) {
+        logger.error(
+          '[prospectEmail] envoi notification interne échoué (prospect créé quand même)',
+          e.message || e,
+          e.stack
+        );
+      }
+
+      try {
+        await sendProspectConfirmationEmail({
+          prospectId,
+          data,
+          smtp: smtpCredentials,
+        });
+      } catch (e) {
+        logger.error('[prospectEmail] envoi confirmation prospect échoué', e.message || e, e.stack);
+      }
+    }
+
+    let wahaKey = '';
+    try {
+      wahaKey = wahaApiKey.value();
+    } catch (_) {
+      /* WhatsApp optionnel si secret absent */
+    }
+    try {
+      await sendProspectCreatedWhatsApp({
+        prospectId,
+        data,
+        wahaBaseUrl: WAHA_SEND_BASE_URL,
+        wahaApiKey: wahaKey,
+      });
+    } catch (e) {
+      logger.error('[prospectWhatsApp] envoi échoué (prospect créé quand même)', e.message || e, e.stack);
+    }
+  }
+);
+
+/**
+ * WhatsApp équipe à chaque création de document dans `receipts` (calendrier / formulaire).
+ * N’altère pas les emails check-in / SMTP.
+ */
+exports.onReceiptCreatedSendWhatsApp = onDocumentCreated(
+  {
+    document: 'receipts/{receiptId}',
+    database: DB_ID,
+    region: REGION,
+    secrets: [wahaApiKey],
+  },
+  async (event) => {
+    const receiptDocId = event.params?.receiptId;
+    const snap = event.data;
+    if (!snap) {
+      logger.warn('[receiptWhatsApp] événement sans données');
       return;
     }
-    const user = PROSPECT_SMTP_FROM_EMAIL;
-    const to = PROSPECT_NOTIFY_EMAIL;
-    const smtpCredentials = {
-      user: String(user).trim().toLowerCase(),
-      pass: String(pass).trim().replace(/\s/g, ''),
-    };
+    const data = snap.data() || {};
+    logger.info(`[receiptWhatsApp] déclenché receipts/${receiptDocId || '?'}`);
 
+    let wahaKey = '';
     try {
-      await sendProspectCreatedEmail({
-        db,
-        adminApp: app,
-        prospectId,
-        data,
-        smtp: smtpCredentials,
-        to,
-      });
+      wahaKey = wahaApiKey.value();
     } catch (e) {
-      logger.error('[prospectEmail] envoi notification interne échoué (prospect créé quand même)', e.message || e, e.stack);
+      logger.error('[receiptWhatsApp] lecture secret WAHA impossible', e.message || e);
+      return;
+    }
+    if (!wahaKey || !String(wahaKey).trim()) {
+      logger.warn('[receiptWhatsApp] WAHA_API_KEY vide — WhatsApp non envoyé');
+      return;
     }
 
     try {
-      await sendProspectConfirmationEmail({
-        prospectId,
+      await sendReceiptCreatedWhatsApp({
+        receiptDocId,
         data,
-        smtp: smtpCredentials,
+        wahaBaseUrl: WAHA_SEND_BASE_URL,
+        wahaApiKey: wahaKey,
       });
     } catch (e) {
-      logger.error('[prospectEmail] envoi confirmation prospect échoué', e.message || e, e.stack);
+      logger.error('[receiptWhatsApp] envoi échoué', e.message || e, e.stack);
     }
   }
 );
