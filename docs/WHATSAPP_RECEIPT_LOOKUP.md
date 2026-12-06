@@ -13,9 +13,16 @@
 
 - `hasActiveStay` / `hasUpcoming` / `hasPast`
 - `receipts[]` from Firestore `receipts` + `archives`
+- `clientSummary` — compact (past stay count, last stay label, préférences fiche `clients` si match téléphone)
+- `clientDirectory` — `{ id, firstName, lastName }` when `clients` collection matches
 - `stayInfo.logement` for n8n SEJOUR prompt (replaces Google Sheets CSV)
 
-Phone matching includes Cameroon missing-`6` variants (`2376…` ↔ `237…`).
+Phone matching:
+- Cameroon missing-`6` variants (`2376…` ↔ `237…`)
+- With/without `+` prefix (exact Firestore `in` on both forms)
+- Human spacing as entered in Appli (e.g. `+237 655 82 98 69`)
+- Italy `39…` ↔ national without country code (and FR `33…` similarly)
+- Query values chunked (Firestore `in` ≤ 10)
 
 ## Deploy
 

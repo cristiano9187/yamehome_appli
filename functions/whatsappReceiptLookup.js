@@ -10,11 +10,12 @@ const { logger } = require('firebase-functions');
 const {
   digitsOnly,
   normalizeWaPhoneQuery,
-  expandCameroonPhoneForms,
+  expandPhoneForms,
+  phoneQueryChunks,
   todayDouala,
   aggregateReceiptDocs,
   toStayInfo,
-  MAX_IN_QUERY,
+  buildClientSummary,
 } = require('./whatsappReceiptLookupCore');
 
 /**
@@ -23,28 +24,54 @@ const {
  * @param {string} today
  */
 async function lookupReceiptsByPhone(db, phoneDigits, today) {
-  const candidates = expandCameroonPhoneForms(phoneDigits);
+  const chunks = phoneQueryChunks(phoneDigits);
   /** @type {Map<string, object>} */
   const byId = new Map();
 
   async function queryCollection(name) {
-    if (!candidates.length) return;
-    const chunk = candidates.slice(0, MAX_IN_QUERY);
-    const snap = await db.collection(name).where('phone', 'in', chunk).get();
-    snap.docs.forEach((doc) => {
-      const data = doc.data() || {};
-      byId.set(`${name}:${doc.id}`, {
-        id: doc.id,
-        ...data,
-        _source: name,
+    for (const chunk of chunks) {
+      if (!chunk.length) continue;
+      const snap = await db.collection(name).where('phone', 'in', chunk).get();
+      snap.docs.forEach((doc) => {
+        const data = doc.data() || {};
+        byId.set(`${name}:${doc.id}`, {
+          id: doc.id,
+          ...data,
+          _source: name,
+        });
       });
-    });
+    }
   }
 
   await queryCollection('receipts');
   await queryCollection('archives');
 
   return aggregateReceiptDocs([...byId.values()], today);
+}
+
+/**
+ * Fiche annuaire `clients` (préférences) — même matching téléphone que les reçus.
+ * @param {import('firebase-admin/firestore').Firestore} db
+ * @param {string} phoneDigits
+ */
+async function lookupClientDirectory(db, phoneDigits) {
+  const chunks = phoneQueryChunks(phoneDigits);
+  for (const chunk of chunks) {
+    if (!chunk.length) continue;
+    const snap = await db.collection('clients').where('phone', 'in', chunk).limit(5).get();
+    if (snap.empty) continue;
+    const doc = snap.docs[0];
+    const d = doc.data() || {};
+    return {
+      id: doc.id,
+      firstName: String(d.firstName || ''),
+      lastName: String(d.lastName || ''),
+      phone: String(d.phone || ''),
+      email: String(d.email || ''),
+      preferences: String(d.preferences || '').slice(0, 500),
+    };
+  }
+  return null;
 }
 
 /**
@@ -87,8 +114,20 @@ async function handleWhatsAppReceiptLookup(db, req, expectedKey) {
     todayDouala();
 
   try {
-    const result = await lookupReceiptsByPhone(db, phoneDigits, today);
+    const [result, clientDirectory] = await Promise.all([
+      lookupReceiptsByPhone(db, phoneDigits, today),
+      lookupClientDirectory(db, phoneDigits),
+    ]);
+    const clientSummary = buildClientSummary(result, clientDirectory);
     const stayInfo = toStayInfo(result, phoneDigits);
+    if (clientDirectory) {
+      if (!stayInfo.firstName && clientSummary.directoryFirstName) {
+        stayInfo.firstName = clientSummary.directoryFirstName;
+      }
+      if (!stayInfo.lastName && clientSummary.directoryLastName) {
+        stayInfo.lastName = clientSummary.directoryLastName;
+      }
+    }
     return {
       status: 200,
       body: {
@@ -96,9 +135,17 @@ async function handleWhatsAppReceiptLookup(db, req, expectedKey) {
         query: {
           phoneDigits: digitsOnly(phoneDigits),
           today,
-          candidates: expandCameroonPhoneForms(phoneDigits),
+          candidates: expandPhoneForms(phoneDigits),
         },
         ...result,
+        clientDirectory: clientDirectory
+          ? {
+              id: clientDirectory.id,
+              firstName: clientDirectory.firstName,
+              lastName: clientDirectory.lastName,
+            }
+          : null,
+        clientSummary,
         stayInfo,
       },
     };
@@ -111,5 +158,6 @@ async function handleWhatsAppReceiptLookup(db, req, expectedKey) {
 module.exports = {
   handleWhatsAppReceiptLookup,
   lookupReceiptsByPhone,
+  lookupClientDirectory,
   toStayInfo,
 };
