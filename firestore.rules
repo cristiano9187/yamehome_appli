@@ -294,6 +294,7 @@ service cloud.firestore {
         resource.data.createdByUid == request.auth.uid;
     }
 
+    /** Update (statut, clôture done, contenu) : admin, créateur ou assigné. */
     function canUpdateTicket() {
       return isAdmin() ||
         resource.data.createdByUid == request.auth.uid ||

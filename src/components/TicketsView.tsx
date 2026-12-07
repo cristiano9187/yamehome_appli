@@ -122,8 +122,11 @@ function TicketCard({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const isMine = t.assigneeEmail === email;
-  const canEditContent = t.createdByUid === userUid || isAdmin;
-  const canComment = isMine || t.createdByUid === userUid || isAdmin;
+  const isCreator = t.createdByUid === userUid;
+  const canEditContent = isCreator || isAdmin;
+  const canComment = isMine || isCreator || isAdmin;
+  /** Clôture : assigné, créateur ou admin (rules `canUpdateTicket` alignées). */
+  const canClose = isMine || isCreator || isAdmin;
 
   useEffect(() => {
     if (!t.id) return;
@@ -494,7 +497,7 @@ function TicketCard({
               <Play size={12} /> En cours
             </button>
           )}
-          {(t.status === 'open' || t.status === 'doing') && isMine && !closeMode && (
+          {(t.status === 'open' || t.status === 'doing') && canClose && !closeMode && (
             <button
               type="button"
               disabled={saving}
@@ -508,7 +511,7 @@ function TicketCard({
               <CheckCircle2 size={12} /> Clôturer
             </button>
           )}
-          {t.status === 'done' && (isMine || isAdmin || t.createdByUid === userUid) && (
+          {t.status === 'done' && canClose && (
             <button
               type="button"
               disabled={saving}
@@ -518,7 +521,7 @@ function TicketCard({
               <RotateCcw size={12} /> Rouvrir
             </button>
           )}
-          {!isMine && t.status !== 'done' && (
+          {!canClose && t.status !== 'done' && (
             <span className="text-[10px] text-gray-400 flex items-center gap-1">
               <Circle size={10} /> En attente de l’assigné
             </span>
