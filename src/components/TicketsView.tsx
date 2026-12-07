@@ -75,6 +75,21 @@ function formatWhen(iso: string): string {
   }
 }
 
+/** Date de création ticket (jour + année visibles). */
+function formatCreatedAt(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return iso;
+  }
+}
+
 function assigneeLabel(a: AuthorizedEmail, employeesById: Map<string, string>): string {
   const linked = a.linkedEmployeeId ? employeesById.get(a.linkedEmployeeId) : null;
   if (linked) return linked;
@@ -265,6 +280,11 @@ function TicketCard({
                 Créé par
               </p>
               <p className="text-xs font-bold text-slate-800 truncate">{creatorName}</p>
+              {t.createdAt ? (
+                <p className="text-[10px] text-slate-500 mt-0.5" title={t.createdAt}>
+                  {formatCreatedAt(t.createdAt)}
+                </p>
+              ) : null}
             </div>
             <div className="rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-2">
               <p className="text-[9px] font-black uppercase tracking-widest text-indigo-400">
