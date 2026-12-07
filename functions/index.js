@@ -22,7 +22,7 @@ const {
 } = require('./prospectNotifications');
 const { sendReceiptCreatedWhatsApp } = require('./receiptNotifications');
 const { detectNewCheckIns, sendCheckInValidatedEmail } = require('./checkInNotifications');
-const { notifyTicketAssignee } = require('./ticketNotifications');
+const { notifyTicketAssignee, notifyTicketComment } = require('./ticketNotifications');
 const { handleWhatsAppProspectLookup } = require('./whatsappProspectLookup');
 const { handleWhatsAppProspectFeed } = require('./whatsappProspectFeed');
 const { handleWhatsAppAdminNote } = require('./whatsappAdminNote');
@@ -672,6 +672,71 @@ exports.onTicketReassignedNotify = onDocumentUpdated(
       logger.info(`[ticketNotify] réassignation terminée tickets/${ticketId}`, result);
     } catch (e) {
       logger.error('[ticketNotify] échec réassignation', e.message || e, e.stack);
+    }
+  }
+);
+
+/**
+ * Nouveau commentaire (update|close) : email + WhatsApp au créateur et à l’assigné,
+ * sauf l’auteur du commentaire.
+ */
+exports.onTicketCommentCreatedNotify = onDocumentCreated(
+  {
+    document: 'tickets/{ticketId}/comments/{commentId}',
+    database: DB_ID,
+    region: REGION,
+    secrets: [prospectSmtpPass, wahaApiKey],
+  },
+  async (event) => {
+    const ticketId = event.params?.ticketId;
+    const commentId = event.params?.commentId;
+    const snap = event.data;
+    if (!snap) {
+      logger.warn('[ticketNotify] commentaire sans données');
+      return;
+    }
+    const commentData = snap.data() || {};
+    const kind = String(commentData.kind || 'update').toLowerCase();
+    logger.info(
+      `[ticketNotify] commentaire tickets/${ticketId}/comments/${commentId} kind=${kind} by=${commentData.authorEmail || '?'}`
+    );
+
+    const { smtp, wahaKey } = await loadTicketNotifyChannels();
+    if (!smtp && !wahaKey) {
+      logger.warn('[ticketNotify] SMTP et WAHA absents — notif commentaire non envoyée');
+      return;
+    }
+
+    let ticketData = {};
+    try {
+      const ticketSnap = await db.collection('tickets').doc(String(ticketId)).get();
+      if (!ticketSnap.exists) {
+        logger.warn(`[ticketNotify] ticket parent introuvable tickets/${ticketId}`);
+        return;
+      }
+      ticketData = ticketSnap.data() || {};
+    } catch (e) {
+      logger.error('[ticketNotify] lecture ticket parent échouée', e.message || e);
+      return;
+    }
+
+    try {
+      const result = await notifyTicketComment({
+        db,
+        ticketId,
+        commentId,
+        commentData,
+        ticketData,
+        smtp,
+        wahaBaseUrl: WAHA_SEND_BASE_URL,
+        wahaApiKey: wahaKey,
+      });
+      logger.info(
+        `[ticketNotify] commentaire terminé tickets/${ticketId}/comments/${commentId}`,
+        result
+      );
+    } catch (e) {
+      logger.error('[ticketNotify] échec commentaire', e.message || e, e.stack);
     }
   }
 );
