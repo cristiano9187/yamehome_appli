@@ -540,13 +540,8 @@ export default function TicketsView({
   const isAdmin =
     userProfile?.role === 'admin' || isMainAdminEmail(userProfile?.email);
 
-  const [tab, setTab] = useState<FilterTab>(() =>
-    canCreateTickets(userProfile, isMainAdminEmail) ||
-    userProfile?.role === 'admin' ||
-    isMainAdminEmail(userProfile?.email)
-      ? 'created'
-      : 'mine_open'
-  );
+  /** Toujours « À faire » à l’ouverture — le travail assigné, pas les créations. */
+  const [tab, setTab] = useState<FilterTab>('mine_open');
   const [mine, setMine] = useState<Ticket[]>([]);
   const [created, setCreated] = useState<Ticket[]>([]);
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);

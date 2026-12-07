@@ -551,6 +551,35 @@ exports.onReceiptCheckInSendEmail = onDocumentUpdated(
 );
 
 /**
+ * Lit SMTP + WAHA pour notifs tickets. Email et WhatsApp sont indépendants
+ * (un secret manquant ne bloque plus l’autre canal).
+ */
+async function loadTicketNotifyChannels() {
+  let smtpPass = '';
+  try {
+    smtpPass = String(prospectSmtpPass.value() || '')
+      .trim()
+      .replace(/\s/g, '');
+  } catch (e) {
+    logger.error('[ticketNotify] lecture secret SMTP impossible', e.message || e);
+  }
+
+  let wahaKey = '';
+  try {
+    wahaKey = String(wahaApiKey.value() || '').trim();
+  } catch (e) {
+    logger.warn('[ticketNotify] lecture secret WAHA impossible', e.message || e);
+  }
+
+  return {
+    smtp: smtpPass
+      ? { user: PROSPECT_SMTP_FROM_EMAIL, pass: smtpPass }
+      : null,
+    wahaKey,
+  };
+}
+
+/**
  * À la création d’un ticket : email à l’assigné (+ WhatsApp si notifyPhone sur authorized_emails).
  */
 exports.onTicketCreatedNotify = onDocumentCreated(
@@ -568,41 +597,81 @@ exports.onTicketCreatedNotify = onDocumentCreated(
       return;
     }
     const data = snap.data() || {};
-    logger.info(`[ticketNotify] déclenché tickets/${ticketId} → ${data.assigneeEmail || '?'}`);
+    logger.info(
+      `[ticketNotify] création tickets/${ticketId} → ${data.assigneeEmail || '?'}`
+    );
 
-    let pass;
-    try {
-      pass = prospectSmtpPass.value();
-    } catch (e) {
-      logger.error('[ticketNotify] lecture secret SMTP impossible', e.message || e);
-      return;
-    }
-    if (!pass || !String(pass).trim()) {
-      logger.warn('[ticketNotify] PROSPECT_SMTP_APP_PASSWORD vide — notif non envoyée');
+    const { smtp, wahaKey } = await loadTicketNotifyChannels();
+    if (!smtp && !wahaKey) {
+      logger.warn('[ticketNotify] SMTP et WAHA absents — notif non envoyée');
       return;
     }
 
-    let wahaKey = '';
     try {
-      wahaKey = wahaApiKey.value();
-    } catch (_) {
-      /* WhatsApp optionnel si secret absent */
-    }
-
-    try {
-      await notifyTicketAssignee({
+      const result = await notifyTicketAssignee({
         db,
         ticketId,
         data,
-        smtp: {
-          user: PROSPECT_SMTP_FROM_EMAIL,
-          pass: String(pass).trim().replace(/\s/g, ''),
-        },
+        smtp,
         wahaBaseUrl: WAHA_SEND_BASE_URL,
         wahaApiKey: wahaKey,
+        reason: 'created',
       });
+      logger.info(`[ticketNotify] création terminée tickets/${ticketId}`, result);
     } catch (e) {
-      logger.error('[ticketNotify] échec', e.message || e, e.stack);
+      logger.error('[ticketNotify] échec création', e.message || e, e.stack);
+    }
+  }
+);
+
+/**
+ * Réassignation : même canaux quand assigneeEmail change (nouveau destinataire).
+ */
+exports.onTicketReassignedNotify = onDocumentUpdated(
+  {
+    document: 'tickets/{ticketId}',
+    database: DB_ID,
+    region: REGION,
+    secrets: [prospectSmtpPass, wahaApiKey],
+  },
+  async (event) => {
+    const ticketId = event.params?.ticketId;
+    const before = event.data?.before?.data?.() || {};
+    const after = event.data?.after?.data?.() || {};
+    const prev = String(before.assigneeEmail || '')
+      .toLowerCase()
+      .trim();
+    const next = String(after.assigneeEmail || '')
+      .toLowerCase()
+      .trim();
+
+    if (!next || prev === next) {
+      return;
+    }
+
+    logger.info(
+      `[ticketNotify] réassignation tickets/${ticketId} ${prev || '—'} → ${next}`
+    );
+
+    const { smtp, wahaKey } = await loadTicketNotifyChannels();
+    if (!smtp && !wahaKey) {
+      logger.warn('[ticketNotify] SMTP et WAHA absents — notif réassignation non envoyée');
+      return;
+    }
+
+    try {
+      const result = await notifyTicketAssignee({
+        db,
+        ticketId,
+        data: after,
+        smtp,
+        wahaBaseUrl: WAHA_SEND_BASE_URL,
+        wahaApiKey: wahaKey,
+        reason: 'reassigned',
+      });
+      logger.info(`[ticketNotify] réassignation terminée tickets/${ticketId}`, result);
+    } catch (e) {
+      logger.error('[ticketNotify] échec réassignation', e.message || e, e.stack);
     }
   }
 );
