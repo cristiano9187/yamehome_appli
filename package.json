@@ -17,6 +17,7 @@
     "deploy:functions-whatsapp-media-proof": "firebase deploy --only functions:archive:whatsappMediaProofExtract",
     "deploy:functions-whatsapp-admin-note": "firebase deploy --only functions:archive:whatsappAdminNote,functions:archive:whatsappProspectContext",
     "deploy:functions-whatsapp-receipt-lookup": "firebase deploy --only functions:archive:whatsappReceiptLookup",
+    "deploy:functions-ticket-notify": "firebase deploy --only functions:archive:onTicketCreatedNotify,functions:archive:onTicketReassignedNotify",
     "deploy:functions": "firebase deploy --only functions"
   },
   "dependencies": {

@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Notification à la création d’un ticket interne.
- * 1) Email → assigneeEmail (toujours)
+ * Notification ticket interne (création + réassignation).
+ * 1) Email → assigneeEmail (toujours si SMTP dispo)
  * 2) WhatsApp WAHA → notifyPhone sur authorized_emails si présent
  */
 
@@ -30,9 +30,18 @@ async function resolveNotifyPhone(db, email) {
   if (!id) return null;
   try {
     const snap = await db.collection('authorized_emails').doc(id).get();
-    if (!snap.exists) return null;
+    if (!snap.exists) {
+      logger.info(`[ticketNotify] authorized_emails/${id} introuvable`);
+      return null;
+    }
     const phone = String(snap.data()?.notifyPhone || '').trim();
-    return phone || null;
+    if (!phone) return null;
+    const chatId = phoneToWahaChatId(phone);
+    if (!chatId) {
+      logger.warn(`[ticketNotify] notifyPhone illisible pour ${id}`);
+      return null;
+    }
+    return phone;
   } catch (e) {
     logger.warn('[ticketNotify] lecture notifyPhone', id, e.message);
     return null;
@@ -40,26 +49,35 @@ async function resolveNotifyPhone(db, email) {
 }
 
 /**
- * @param {{ title: string, acceptance?: string, description?: string, createdByName?: string, createdByEmail?: string, dueDate?: string|null, site?: string|null, ticketId: string }} ticket
+ * @param {{ title: string, description?: string, createdByName?: string, createdByEmail?: string, dueDate?: string|null, site?: string|null, ticketId: string }} ticket
  * @param {{ user: string, pass: string }} smtp
  * @param {string} toEmail
+ * @param {'created'|'reassigned'} reason
  */
-async function sendTicketAssignedEmail(ticket, smtp, toEmail) {
+async function sendTicketAssignedEmail(ticket, smtp, toEmail, reason = 'created') {
   const authUser = String(smtp.user).trim().toLowerCase();
   const authPass = String(smtp.pass).trim().replace(/\s/g, '');
   const to = String(toEmail).trim().toLowerCase();
   if (!to || !authPass) throw new Error('smtp_or_to_missing');
 
   const title = ticket.title || 'Ticket YameHome';
-  const subject = `[YameHome] Nouveau ticket : ${title}`;
+  const isReassign = reason === 'reassigned';
+  const subject = isReassign
+    ? `[YameHome] Ticket réassigné : ${title}`
+    : `[YameHome] Nouveau ticket : ${title}`;
   const creator = ticket.createdByName || ticket.createdByEmail || '—';
-  const acceptance = ticket.acceptance || '—';
   const description = ticket.description || '—';
   const due = ticket.dueDate || '—';
   const site = ticket.site || '—';
+  const intro = isReassign
+    ? 'Un ticket YameHome vient de t’être réassigné.'
+    : 'Nouveau ticket YameHome assigné à toi.';
+  const introHtml = isReassign
+    ? 'Un ticket vient de t’être <strong>réassigné</strong>. Ouvre l’app → <strong>Tickets</strong> → <strong>À faire</strong>.'
+    : 'Un ticket t’a été assigné. Ouvre l’app → <strong>Tickets</strong> → <strong>À faire</strong>.';
 
   const text = [
-    'Nouveau ticket YameHome assigné à toi.',
+    intro,
     '',
     `Titre : ${title}`,
     `Créé par : ${creator}`,
@@ -68,9 +86,6 @@ async function sendTicketAssignedEmail(ticket, smtp, toEmail) {
     '',
     'Description :',
     description,
-    '',
-    'Acceptance :',
-    acceptance,
     '',
     'Ouvre l’app YameHome → menu Tickets → À faire.',
   ].join('\n');
@@ -82,14 +97,12 @@ async function sendTicketAssignedEmail(ticket, smtp, toEmail) {
       <h1 style="margin:8px 0 0;font-size:18px;">${escapeHtml(title)}</h1>
     </td></tr>
     <tr><td style="padding:20px 24px;font-size:14px;color:#0f172a;line-height:1.5;">
-      <p style="margin:0 0 12px;">Un ticket t’a été assigné. Ouvre l’app → <strong>Tickets</strong> → <strong>À faire</strong>.</p>
+      <p style="margin:0 0 12px;">${introHtml}</p>
       <p style="margin:0 0 6px;"><strong>Créé par</strong> : ${escapeHtml(creator)}</p>
       <p style="margin:0 0 6px;"><strong>Échéance</strong> : ${escapeHtml(due)}</p>
       <p style="margin:0 0 12px;"><strong>Site</strong> : ${escapeHtml(site)}</p>
       <p style="margin:0 0 4px;font-size:11px;text-transform:uppercase;color:#64748b;letter-spacing:0.06em;">Description</p>
-      <p style="margin:0 0 14px;white-space:pre-wrap;">${escapeHtml(description)}</p>
-      <p style="margin:0 0 4px;font-size:11px;text-transform:uppercase;color:#64748b;letter-spacing:0.06em;">Acceptance</p>
-      <p style="margin:0;white-space:pre-wrap;">${escapeHtml(acceptance)}</p>
+      <p style="margin:0;white-space:pre-wrap;">${escapeHtml(description)}</p>
       <p style="margin:22px 0 0;padding-top:16px;border-top:1px solid #e7e5e4;font-size:11px;color:#94a3b8;">Email automatique — ne pas répondre.</p>
     </td></tr>
   </table>
@@ -110,7 +123,7 @@ async function sendTicketAssignedEmail(ticket, smtp, toEmail) {
     html,
   });
 
-  logger.info(`[ticketNotify] email envoyé → ${to} ticket=${ticket.ticketId}`);
+  logger.info(`[ticketNotify] email envoyé → ${to} ticket=${ticket.ticketId} reason=${reason}`);
 }
 
 /**
@@ -128,49 +141,74 @@ async function sendTicketWhatsApp(wahaBaseUrl, wahaApiKey, phone, text) {
  * @param {import('firebase-admin/firestore').Firestore} opts.db
  * @param {string} opts.ticketId
  * @param {object} opts.data — document ticket
- * @param {{ user: string, pass: string }} opts.smtp
+ * @param {{ user: string, pass: string }|null} [opts.smtp]
  * @param {string} [opts.wahaBaseUrl]
  * @param {string} [opts.wahaApiKey]
+ * @param {'created'|'reassigned'} [opts.reason]
  */
 async function notifyTicketAssignee(opts) {
-  const { db, ticketId, data, smtp, wahaBaseUrl, wahaApiKey } = opts;
+  const {
+    db,
+    ticketId,
+    data,
+    smtp,
+    wahaBaseUrl,
+    wahaApiKey,
+    reason = 'created',
+  } = opts;
   const toEmail = String(data.assigneeEmail || '').toLowerCase().trim();
   if (!toEmail) {
     logger.warn('[ticketNotify] pas d’assigneeEmail', ticketId);
-    return;
+    return { email: false, whatsapp: false, reason: 'no_assignee' };
   }
 
   const ticket = {
     ticketId,
     title: String(data.title || ''),
     description: String(data.description || ''),
-    acceptance: String(data.acceptance || ''),
     createdByName: String(data.createdByName || ''),
     createdByEmail: String(data.createdByEmail || ''),
     dueDate: data.dueDate || null,
     site: data.site || null,
   };
 
-  try {
-    await sendTicketAssignedEmail(ticket, smtp, toEmail);
-  } catch (e) {
-    logger.error('[ticketNotify] email échoué', e.message || e);
+  let emailOk = false;
+  if (smtp && smtp.pass) {
+    try {
+      await sendTicketAssignedEmail(ticket, smtp, toEmail, reason);
+      emailOk = true;
+    } catch (e) {
+      logger.error('[ticketNotify] email échoué', e.message || e);
+    }
+  } else {
+    logger.warn(`[ticketNotify] SMTP absent — email non envoyé ticket=${ticketId}`);
   }
 
   const phone = await resolveNotifyPhone(db, toEmail);
   if (!phone) {
     logger.info(`[ticketNotify] pas de notifyPhone pour ${toEmail} — email seul`);
-    return;
+    return { email: emailOk, whatsapp: false, reason: 'no_notify_phone', toEmail };
   }
 
+  if (!wahaBaseUrl || !String(wahaApiKey || '').trim()) {
+    logger.warn(
+      `[ticketNotify] WAHA non configuré — WhatsApp non envoyé ticket=${ticketId} → ${toEmail}`
+    );
+    return { email: emailOk, whatsapp: false, reason: 'waha_not_configured', toEmail, phone };
+  }
+
+  const isReassign = reason === 'reassigned';
+  const desc = String(ticket.description || '').trim();
+  const descPreview = desc.length > 280 ? `${desc.slice(0, 277)}…` : desc;
+
   const waText = [
-    `🎫 *YameHome — nouveau ticket*`,
+    isReassign ? `🎫 *YameHome — ticket réassigné*` : `🎫 *YameHome — nouveau ticket*`,
     ``,
-    `*${ticket.title}*`,
+    `*${ticket.title || 'Ticket'}*`,
     ticket.dueDate ? `Échéance : ${ticket.dueDate}` : null,
     ticket.site ? `Site : ${ticket.site}` : null,
-    ``,
-    ticket.acceptance ? `Acceptance :\n${ticket.acceptance}` : null,
+    descPreview ? `` : null,
+    descPreview || null,
     ``,
     `Ouvre l’app → Tickets → À faire.`,
   ]
@@ -178,9 +216,25 @@ async function notifyTicketAssignee(opts) {
     .join('\n');
 
   try {
-    await sendTicketWhatsApp(wahaBaseUrl, wahaApiKey, phone, waText);
+    const waResult = await sendTicketWhatsApp(wahaBaseUrl, wahaApiKey, phone, waText);
+    if (!waResult || !waResult.ok) {
+      logger.warn(
+        `[ticketNotify] WhatsApp non envoyé ticket=${ticketId} → ${toEmail}`,
+        waResult?.reason || 'unknown',
+        waResult?.chatId || ''
+      );
+      return {
+        email: emailOk,
+        whatsapp: false,
+        reason: waResult?.reason || 'waha_failed',
+        toEmail,
+        phone,
+      };
+    }
+    return { email: emailOk, whatsapp: true, toEmail, phone, chatId: waResult.chatId };
   } catch (e) {
     logger.error('[ticketNotify] WhatsApp échoué', e.message || e);
+    return { email: emailOk, whatsapp: false, reason: 'waha_exception', toEmail, phone };
   }
 }
 
