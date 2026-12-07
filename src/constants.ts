@@ -1,4 +1,4 @@
-import { CaisseId, TarifMap, UserProfile } from './types';
+import { AuthorizedEmail, CaisseId, TarifMap, UserProfile } from './types';
 
 /** Ne pas ouvrir la vue Coûts via le seul rôle admin ; droits via bouton « Vue Coûts » (sauf super-admins). */
 export const FINANCE_COSTS_OPT_OUT_EMAILS = new Set(['yamehome.yaounde@gmail.com']);
@@ -170,6 +170,22 @@ export function canCreateTickets(
   if (isMainAdminEmail(profile.email)) return true;
   if (profile.role === 'admin') return true;
   return profile.canCreateTickets === true;
+}
+
+/**
+ * Ligne whitelist proposée dans « Assigné à » (création / édition ticket).
+ * Exclut les gardiens keybox ; privilégie admin / créateur tickets / employé lié.
+ */
+export function isTicketAssignableRow(
+  row: Pick<AuthorizedEmail, 'email' | 'role' | 'keyboxGuardOnly' | 'canCreateTickets' | 'linkedEmployeeId'>,
+  isMainAdminEmail: (email?: string | null) => boolean
+): boolean {
+  if (row.keyboxGuardOnly === true) return false;
+  if (isMainAdminEmail(row.email)) return true;
+  if (row.role === 'admin') return true;
+  if (row.canCreateTickets === true) return true;
+  if (row.linkedEmployeeId) return true;
+  return false;
 }
 
 /** Changer un code, déposer des clés — tout agent/admin avec accès app (pas les gardiens). */
