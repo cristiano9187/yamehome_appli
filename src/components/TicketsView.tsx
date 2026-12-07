@@ -21,7 +21,7 @@ import {
   TicketStatus,
   UserProfile,
 } from '../types';
-import { SITES, canCreateTickets, isMainAdminEmail } from '../constants';
+import { SITES, canCreateTickets, isMainAdminEmail, isTicketAssignableRow } from '../constants';
 import {
   CheckCircle2,
   ChevronRight,
@@ -754,7 +754,13 @@ export default function TicketsView({
   }, [employees]);
 
   const assigneesSorted = useMemo(() => {
-    return [...assignees].sort((a, b) =>
+    const preferred = assignees.filter((a) => isTicketAssignableRow(a, isMainAdminEmail));
+    /** Fallback : hors gardiens keybox si aucun profil « ops » ne matche. */
+    const pool =
+      preferred.length > 0
+        ? preferred
+        : assignees.filter((a) => a.keyboxGuardOnly !== true);
+    return [...pool].sort((a, b) =>
       assigneeLabel(a, employeesById).localeCompare(assigneeLabel(b, employeesById), 'fr', {
         sensitivity: 'base',
       })
