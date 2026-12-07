@@ -22,7 +22,8 @@ function buildProspectDeepLink(prospectId) {
 function buildReceiptDeepLink(receiptId) {
   const id = String(receiptId || '').trim();
   if (!id) return APPLI_BASE_URL;
-  return `${APPLI_BASE_URL}/?id=${encodeURIComponent(id)}`;
+  // Aligné prospect (`view=…`) ; le front ouvre aussi `?id=` seul (App.tsx loadData → view=form).
+  return `${APPLI_BASE_URL}/?view=form&id=${encodeURIComponent(id)}`;
 }
 
 function digitsOnly(phone) {

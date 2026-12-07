@@ -25,7 +25,8 @@ Bien, dates, nom client, téléphone, montant (`totalStayPrice` si présent), so
 ## Reçu (calendrier)
 
 Trigger Firestore `receipts/{id}` → `onReceiptCreatedSendWhatsApp` → même numéro via WAHA.  
-Lien reçu (route existante) : `https://app.yamehome.com/?id=<receiptId>`
+Lien reçu : `https://app.yamehome.com/?view=form&id=<receiptId>`  
+(anciens liens `/?id=<receiptId>` restent valides — `App.tsx` bascule vers la vue formulaire).
 
 ## Test local
 

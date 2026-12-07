@@ -590,6 +590,9 @@ export default function App() {
           setFormData(flattenStaySegmentsIfSingleton({ ...data }));
           setIsProformaMode(false);
           setIsReadOnly(true);
+          // Deep-link WhatsApp / partage `?id=<receiptId>` : ouvrir l’aperçu reçu (pas le calendrier).
+          setReceiptReturnTarget('calendar');
+          setView('form');
         }
       } else if (mId) {
         const date = urlParams.get('date');
