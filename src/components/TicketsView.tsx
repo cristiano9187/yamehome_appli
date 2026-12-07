@@ -24,7 +24,7 @@ import {
 import { SITES, canCreateTickets, isMainAdminEmail } from '../constants';
 import {
   CheckCircle2,
-  Circle,
+  ChevronRight,
   ClipboardList,
   ImagePlus,
   Loader2,
@@ -49,17 +49,25 @@ interface TicketsViewProps {
 }
 
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024;
+const BRAND = '#2B4B8C';
+const BRAND_SOFT = 'rgba(43, 75, 140, 0.08)';
 
 function statusLabel(s: TicketStatus): string {
-  if (s === 'open') return 'Ouvert';
+  if (s === 'open') return 'À faire';
   if (s === 'doing') return 'En cours';
   return 'Clos';
 }
 
-function statusClass(s: TicketStatus): string {
-  if (s === 'open') return 'bg-amber-100 text-amber-900 border-amber-200';
-  if (s === 'doing') return 'bg-blue-100 text-blue-900 border-blue-200';
-  return 'bg-emerald-100 text-emerald-900 border-emerald-200';
+function statusDotClass(s: TicketStatus): string {
+  if (s === 'open') return 'bg-amber-500';
+  if (s === 'doing') return 'bg-[#2B4B8C]';
+  return 'bg-emerald-600';
+}
+
+function statusPillClass(s: TicketStatus): string {
+  if (s === 'open') return 'bg-amber-50 text-amber-900 border-amber-200';
+  if (s === 'doing') return 'bg-[#2B4B8C]/10 text-[#2B4B8C] border-[#2B4B8C]/20';
+  return 'bg-emerald-50 text-emerald-800 border-emerald-200';
 }
 
 function formatWhen(iso: string): string {
@@ -75,7 +83,6 @@ function formatWhen(iso: string): string {
   }
 }
 
-/** Date de création ticket (jour + année visibles). */
 function formatCreatedAt(iso: string): string {
   try {
     return new Date(iso).toLocaleString('fr-FR', {
@@ -88,6 +95,15 @@ function formatCreatedAt(iso: string): string {
   } catch {
     return iso;
   }
+}
+
+function isOverdue(t: Ticket): boolean {
+  if (!t.dueDate || t.status === 'done') return false;
+  const today = new Date();
+  const y = today.getFullYear();
+  const m = String(today.getMonth() + 1).padStart(2, '0');
+  const d = String(today.getDate()).padStart(2, '0');
+  return t.dueDate < `${y}-${m}-${d}`;
 }
 
 function assigneeLabel(a: AuthorizedEmail, employeesById: Map<string, string>): string {
@@ -105,7 +121,66 @@ async function uploadTicketImage(ticketId: string, file: File): Promise<{ url: s
   return { url, path };
 }
 
-function TicketCard({
+function TicketRow({
+  ticket: t,
+  selected,
+  index,
+  onOpen,
+}: {
+  ticket: Ticket;
+  selected: boolean;
+  index: number;
+  onOpen: (t: Ticket) => void;
+}) {
+  const assigneeName = t.assigneeDisplayName || t.assigneeEmail || '—';
+  const overdue = isOverdue(t);
+  const metaParts = [
+    assigneeName,
+    t.site || null,
+    t.createdAt ? `créé ${formatCreatedAt(t.createdAt)}` : null,
+  ].filter(Boolean);
+
+  return (
+    <motion.button
+      type="button"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(index, 6) * 0.04, duration: 0.22 }}
+      onClick={() => onOpen(t)}
+      className={`w-full text-left px-4 py-3.5 flex items-center gap-3 border-b border-[#141414]/08 transition-colors touch-manipulation ${
+        selected ? 'bg-[#2B4B8C]/10' : 'bg-white hover:bg-[#2B4B8C]/[0.04]'
+      }`}
+    >
+      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusDotClass(t.status)}`} aria-hidden />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <p className="text-[15px] font-semibold text-[#141414] leading-snug truncate">{t.title}</p>
+          {overdue && (
+            <span className="shrink-0 text-[10px] font-semibold text-red-700 bg-red-50 border border-red-100 px-1.5 py-0.5 rounded-md">
+              En retard
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-[#141414]/55 mt-0.5 truncate">{metaParts.join(' · ')}</p>
+        {t.dueDate ? (
+          <p className={`text-[11px] mt-0.5 ${overdue ? 'text-red-700 font-medium' : 'text-[#141414]/45'}`}>
+            Échéance {t.dueDate}
+          </p>
+        ) : null}
+      </div>
+      <span
+        className={`shrink-0 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${statusPillClass(
+          t.status
+        )}`}
+      >
+        {statusLabel(t.status)}
+      </span>
+      <ChevronRight size={16} className="text-[#141414]/35 shrink-0" />
+    </motion.button>
+  );
+}
+
+function TicketFocusPanel({
   ticket: t,
   email,
   userUid,
@@ -115,6 +190,7 @@ function TicketCard({
   onAlert,
   onEdit,
   onLightbox,
+  onClose,
   setSaving,
 }: {
   ticket: Ticket;
@@ -126,9 +202,12 @@ function TicketCard({
   onAlert: TicketsViewProps['onAlert'];
   onEdit: (t: Ticket) => void;
   onLightbox: (url: string) => void;
+  onClose: () => void;
   setSaving: (v: boolean) => void;
 }) {
   const [comments, setComments] = useState<TicketComment[]>([]);
+  const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [descOpen, setDescOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [draftFile, setDraftFile] = useState<File | null>(null);
   const [draftPreview, setDraftPreview] = useState<string | null>(null);
@@ -140,15 +219,22 @@ function TicketCard({
   const isCreator = t.createdByUid === userUid;
   const canEditContent = isCreator || isAdmin;
   const canComment = isMine || isCreator || isAdmin;
-  /** Clôture : assigné, créateur ou admin (rules `canUpdateTicket` alignées). */
   const canClose = isMine || isCreator || isAdmin;
+  const overdue = isOverdue(t);
+
+  const creatorName = t.createdByName || t.createdByEmail || '—';
+  const assigneeName = t.assigneeDisplayName || t.assigneeEmail || '—';
+
+  const clearDraftImage = () => {
+    if (draftPreview?.startsWith('blob:')) URL.revokeObjectURL(draftPreview);
+    setDraftFile(null);
+    setDraftPreview(null);
+    if (fileRef.current) fileRef.current.value = '';
+  };
 
   useEffect(() => {
     if (!t.id) return;
-    const q = query(
-      collection(db, 'tickets', t.id, 'comments'),
-      orderBy('createdAt', 'asc')
-    );
+    const q = query(collection(db, 'tickets', t.id, 'comments'), orderBy('createdAt', 'asc'));
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -160,17 +246,20 @@ function TicketCard({
   }, [t.id]);
 
   useEffect(() => {
+    setCloseMode(false);
+    setDraft('');
+    setUpdatesOpen(false);
+    setDescOpen(false);
+    setDraftFile(null);
+    setDraftPreview(null);
+    if (fileRef.current) fileRef.current.value = '';
+  }, [t.id]);
+
+  useEffect(() => {
     return () => {
       if (draftPreview?.startsWith('blob:')) URL.revokeObjectURL(draftPreview);
     };
   }, [draftPreview]);
-
-  const clearDraftImage = () => {
-    if (draftPreview?.startsWith('blob:')) URL.revokeObjectURL(draftPreview);
-    setDraftFile(null);
-    setDraftPreview(null);
-    if (fileRef.current) fileRef.current.value = '';
-  };
 
   const onPickDraftImage = (file: File | null) => {
     if (!file) return;
@@ -230,6 +319,7 @@ function TicketCard({
       } else {
         await updateDoc(doc(db, 'tickets', t.id), { updatedAt: now });
         onAlert('Commentaire ajouté', 'success');
+        setUpdatesOpen(true);
       }
 
       setDraft('');
@@ -266,289 +356,354 @@ function TicketCard({
     }
   };
 
-  const creatorName = t.createdByName || t.createdByEmail || '—';
-  const assigneeName = t.assigneeDisplayName || t.assigneeEmail || '—';
+  const descLong = (t.description || '').length > 160;
+  const descShown =
+    !descLong || descOpen ? t.description : `${(t.description || '').slice(0, 160).trim()}…`;
 
   return (
-    <article className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 md:p-5 space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-bold text-gray-900 leading-snug">{t.title}</h3>
-          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
-              <p className="text-[9px] font-black uppercase tracking-widest text-slate-400">
-                Créé par
-              </p>
-              <p className="text-xs font-bold text-slate-800 truncate">{creatorName}</p>
-              {t.createdAt ? (
-                <p className="text-[10px] text-slate-500 mt-0.5" title={t.createdAt}>
-                  {formatCreatedAt(t.createdAt)}
-                </p>
-              ) : null}
+    <div className="fixed inset-0 z-[100] flex justify-end">
+      <motion.button
+        type="button"
+        aria-label="Fermer"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+        onClick={onClose}
+      />
+      <motion.aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="ticket-focus-title"
+        initial={{ x: '100%', opacity: 0.6 }}
+        animate={{ x: 0, opacity: 1 }}
+        exit={{ x: '100%', opacity: 0.6 }}
+        transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+        className="relative z-10 w-full sm:max-w-md md:max-w-lg h-[92vh] sm:h-full mt-auto sm:mt-0 bg-white rounded-t-3xl sm:rounded-none shadow-2xl flex flex-col"
+      >
+        <div
+          className="shrink-0 px-4 py-3 border-b border-[#141414]/08 flex items-start gap-3"
+          style={{ background: `linear-gradient(180deg, ${BRAND_SOFT}, #fff 70%)` }}
+        >
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 mb-1">
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${statusPillClass(
+                  t.status
+                )}`}
+              >
+                {statusLabel(t.status)}
+              </span>
+              {overdue && (
+                <span className="text-[10px] font-semibold text-red-700 bg-red-50 border border-red-100 px-1.5 py-0.5 rounded-md">
+                  En retard
+                </span>
+              )}
             </div>
-            <div className="rounded-xl bg-indigo-50 border border-indigo-100 px-3 py-2">
-              <p className="text-[9px] font-black uppercase tracking-widest text-indigo-400">
-                Assigné à
-              </p>
-              <p className="text-xs font-bold text-indigo-900 truncate">{assigneeName}</p>
-            </div>
+            <h3 id="ticket-focus-title" className="text-lg font-semibold text-[#141414] leading-snug">
+              {t.title}
+            </h3>
           </div>
-          {(t.dueDate || t.site) && (
-            <p className="text-[10px] text-gray-400 font-mono mt-2">
-              {t.dueDate ? `échéance ${t.dueDate}` : ''}
-              {t.dueDate && t.site ? ' · ' : ''}
-              {t.site || ''}
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
           {canEditContent && (
             <button
               type="button"
               title="Modifier"
               onClick={() => onEdit(t)}
-              className="p-2 rounded-xl bg-gray-50 text-gray-600 hover:bg-indigo-50 hover:text-indigo-700 border border-gray-100 touch-manipulation"
+              className="p-2 rounded-xl bg-white/80 text-[#141414]/70 hover:text-[#2B4B8C] border border-[#141414]/08 touch-manipulation"
             >
-              <Pencil size={14} />
+              <Pencil size={16} />
             </button>
           )}
-          <span
-            className={`px-2 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest border ${statusClass(
-              t.status
-            )}`}
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl bg-white/80 text-[#141414]/60 hover:bg-[#141414]/05 border border-[#141414]/08 touch-manipulation"
+            aria-label="Fermer le ticket"
           >
-            {statusLabel(t.status)}
-          </span>
+            <X size={18} />
+          </button>
         </div>
-      </div>
 
-      {t.description ? (
-        <p className="text-xs text-gray-600 whitespace-pre-wrap">{t.description}</p>
-      ) : null}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+          {t.attachmentUrl ? (
+            <button
+              type="button"
+              onClick={() => onLightbox(t.attachmentUrl!)}
+              className="block w-full overflow-hidden bg-[#F5F5F4] touch-manipulation"
+            >
+              <img
+                src={t.attachmentUrl}
+                alt="Pièce jointe du ticket"
+                className="w-full max-h-56 object-cover"
+              />
+            </button>
+          ) : null}
 
-      {t.attachmentUrl ? (
-        <button
-          type="button"
-          onClick={() => onLightbox(t.attachmentUrl!)}
-          className="block w-full max-w-sm overflow-hidden rounded-xl border border-gray-100 bg-gray-50 touch-manipulation"
-        >
-          <img
-            src={t.attachmentUrl}
-            alt="Pièce jointe du ticket"
-            className="w-full max-h-56 object-cover"
-          />
-        </button>
-      ) : null}
+          <div className="px-4 py-3 space-y-3">
+            <p className="text-xs text-[#141414]/55 leading-relaxed">
+              <span className="text-[#141414]/80 font-medium">{creatorName}</span>
+              {t.createdAt ? ` · ${formatCreatedAt(t.createdAt)}` : ''}
+              <span className="text-[#141414]/35"> · </span>
+              <span className="text-[#2B4B8C] font-medium">→ {assigneeName}</span>
+              {t.site ? (
+                <>
+                  <span className="text-[#141414]/35"> · </span>
+                  {t.site}
+                </>
+              ) : null}
+              {t.dueDate ? (
+                <>
+                  <span className="text-[#141414]/35"> · </span>
+                  <span className={overdue ? 'text-red-700 font-medium' : ''}>échéance {t.dueDate}</span>
+                </>
+              ) : null}
+            </p>
 
-      {/* Fil commentaires */}
-      <div className="rounded-xl border border-gray-100 bg-gray-50/80 overflow-hidden">
-        <div className="px-3 py-2 border-b border-gray-100 flex items-center gap-1.5">
-          <MessageSquare size={12} className="text-gray-400" />
-          <span className="text-[9px] font-black uppercase tracking-widest text-gray-400">
-            Updates ({comments.length})
-          </span>
-        </div>
-        <div className="max-h-56 overflow-y-auto px-3 py-2 space-y-2">
-          {comments.length === 0 ? (
-            <p className="text-[11px] text-gray-400 py-1">Aucun commentaire pour l’instant.</p>
-          ) : (
-            comments.map((c) => (
-              <div
-                key={c.id}
-                className={`rounded-lg px-2.5 py-2 border ${
-                  c.kind === 'close'
-                    ? 'bg-emerald-50 border-emerald-100'
-                    : 'bg-white border-gray-100'
-                }`}
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-[11px] font-bold text-gray-800 truncate">
-                    {c.authorName}
-                    {c.kind === 'close' ? (
-                      <span className="ml-1.5 text-[9px] font-black uppercase tracking-widest text-emerald-700">
-                        clôture
-                      </span>
-                    ) : null}
-                  </p>
-                  <span className="text-[9px] text-gray-400 shrink-0">{formatWhen(c.createdAt)}</span>
-                </div>
-                <p className="text-xs text-gray-700 whitespace-pre-wrap mt-0.5">{c.body}</p>
-                {c.attachmentUrl ? (
+            {t.description ? (
+              <div>
+                <p className="text-sm text-[#141414]/80 whitespace-pre-wrap leading-relaxed">{descShown}</p>
+                {descLong && (
                   <button
                     type="button"
-                    onClick={() => onLightbox(c.attachmentUrl!)}
-                    className="mt-1.5 block overflow-hidden rounded-lg border border-gray-100 max-w-[200px]"
+                    onClick={() => setDescOpen((v) => !v)}
+                    className="mt-1 text-xs font-medium text-[#2B4B8C]"
                   >
-                    <img
-                      src={c.attachmentUrl}
-                      alt="PJ commentaire"
-                      className="w-full max-h-28 object-cover"
-                    />
+                    {descOpen ? 'Réduire' : 'Voir plus'}
                   </button>
-                ) : null}
+                )}
               </div>
-            ))
-          )}
+            ) : null}
+
+            <div className="rounded-2xl border border-[#141414]/08 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setUpdatesOpen((v) => !v)}
+                className="w-full px-3 py-2.5 flex items-center gap-2 text-left hover:bg-[#F5F5F4] touch-manipulation"
+              >
+                <MessageSquare size={14} className="text-[#141414]/40" />
+                <span className="text-xs font-semibold text-[#141414]/70 flex-1">
+                  Updates ({comments.length})
+                </span>
+                <ChevronRight
+                  size={14}
+                  className={`text-[#141414]/35 transition-transform ${updatesOpen ? 'rotate-90' : ''}`}
+                />
+              </button>
+
+              <AnimatePresence initial={false}>
+                {updatesOpen && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden border-t border-[#141414]/08"
+                  >
+                    <div className="max-h-56 overflow-y-auto px-3 py-2 space-y-2 bg-[#F5F5F4]/60">
+                      {comments.length === 0 ? (
+                        <p className="text-[11px] text-[#141414]/45 py-1">Aucun commentaire pour l’instant.</p>
+                      ) : (
+                        comments.map((c) => (
+                          <div
+                            key={c.id}
+                            className={`rounded-xl px-2.5 py-2 border ${
+                              c.kind === 'close'
+                                ? 'bg-emerald-50 border-emerald-100'
+                                : 'bg-white border-[#141414]/06'
+                            }`}
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <p className="text-[11px] font-semibold text-[#141414] truncate">
+                                {c.authorName}
+                                {c.kind === 'close' ? (
+                                  <span className="ml-1.5 text-[10px] font-semibold text-emerald-700">
+                                    clôture
+                                  </span>
+                                ) : null}
+                              </p>
+                              <span className="text-[9px] text-[#141414]/40 shrink-0">
+                                {formatWhen(c.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#141414]/80 whitespace-pre-wrap mt-0.5">{c.body}</p>
+                            {c.attachmentUrl ? (
+                              <button
+                                type="button"
+                                onClick={() => onLightbox(c.attachmentUrl!)}
+                                className="mt-1.5 block overflow-hidden rounded-lg border border-[#141414]/08 max-w-[200px]"
+                              >
+                                <img
+                                  src={c.attachmentUrl}
+                                  alt="PJ commentaire"
+                                  className="w-full max-h-28 object-cover"
+                                />
+                              </button>
+                            ) : null}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {canComment && t.status !== 'done' && !closeMode && (
+              <div className="space-y-2 pt-1">
+                <textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={2}
+                  placeholder="Update : avancement, blocage…"
+                  className="w-full text-sm border border-[#141414]/12 rounded-xl px-3 py-2.5 bg-[#F5F5F4] focus:outline-none focus:border-[#2B4B8C]/50"
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => onPickDraftImage(e.target.files?.[0] || null)}
+                />
+                {draftPreview ? (
+                  <div className="relative inline-block">
+                    <img src={draftPreview} alt="Aperçu" className="h-16 rounded-lg object-cover" />
+                    <button
+                      type="button"
+                      onClick={clearDraftImage}
+                      className="absolute -top-1 -right-1 p-0.5 rounded-full bg-black/70 text-white"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="text-xs font-medium text-[#2B4B8C] flex items-center gap-1"
+                  >
+                    <ImagePlus size={14} /> Image
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={posting || saving || !draft.trim()}
+                  onClick={() => postComment('update')}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-white text-xs font-semibold touch-manipulation disabled:opacity-50"
+                  style={{ backgroundColor: BRAND }}
+                >
+                  <Send size={12} /> Publier
+                </button>
+              </div>
+            )}
+
+            {canComment && closeMode && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                <p className="text-xs font-semibold text-emerald-800">
+                  Clôturer — commentaire + photo (optionnelle)
+                </p>
+                <textarea
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  rows={2}
+                  required
+                  placeholder="Ex. étiquettes posées, photo jointe…"
+                  className="w-full text-sm border border-emerald-200 rounded-xl px-3 py-2.5 bg-white focus:outline-none"
+                />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => onPickDraftImage(e.target.files?.[0] || null)}
+                />
+                {draftPreview ? (
+                  <div className="relative inline-block">
+                    <img src={draftPreview} alt="Aperçu" className="h-16 rounded-lg object-cover" />
+                    <button
+                      type="button"
+                      onClick={clearDraftImage}
+                      className="absolute -top-1 -right-1 p-0.5 rounded-full bg-black/70 text-white"
+                    >
+                      <X size={10} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="text-xs font-medium text-emerald-700 flex items-center gap-1"
+                  >
+                    <ImagePlus size={14} /> Joindre une preuve photo
+                  </button>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={posting || saving || !draft.trim()}
+                    onClick={() => postComment('close')}
+                    className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold touch-manipulation disabled:opacity-50"
+                  >
+                    <CheckCircle2 size={14} /> Confirmer clôture
+                  </button>
+                  <button
+                    type="button"
+                    disabled={posting}
+                    onClick={() => {
+                      setCloseMode(false);
+                      clearDraftImage();
+                    }}
+                    className="px-3 py-2.5 rounded-xl bg-white border border-[#141414]/12 text-[#141414]/70 text-xs font-semibold"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {canComment && t.status !== 'done' && !closeMode && (
-          <div className="border-t border-gray-100 px-3 py-2 space-y-2">
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows={2}
-              placeholder="Update : avancement, blocage…"
-              className="w-full text-xs border border-gray-200 rounded-xl px-3 py-2 bg-white"
-            />
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => onPickDraftImage(e.target.files?.[0] || null)}
-            />
-            {draftPreview ? (
-              <div className="relative inline-block">
-                <img src={draftPreview} alt="Aperçu" className="h-16 rounded-lg object-cover" />
-                <button
-                  type="button"
-                  onClick={clearDraftImage}
-                  className="absolute -top-1 -right-1 p-0.5 rounded-full bg-black/70 text-white"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            ) : (
+        {canComment && !closeMode && (
+          <div className="shrink-0 border-t border-[#141414]/08 bg-white px-4 py-3 flex flex-wrap gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            {t.status === 'open' && isMine && (
               <button
                 type="button"
-                onClick={() => fileRef.current?.click()}
-                className="text-[10px] font-bold uppercase tracking-widest text-indigo-600 flex items-center gap-1"
+                disabled={saving}
+                onClick={() => setStatus('doing')}
+                className="flex-1 min-w-[7rem] flex items-center justify-center gap-1.5 px-3 py-3 rounded-2xl text-white text-sm font-semibold touch-manipulation disabled:opacity-50"
+                style={{ backgroundColor: BRAND }}
               >
-                <ImagePlus size={12} /> Image
+                <Play size={14} /> En cours
               </button>
             )}
-            <button
-              type="button"
-              disabled={posting || saving || !draft.trim()}
-              onClick={() => postComment('update')}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-[10px] font-black uppercase tracking-widest touch-manipulation disabled:opacity-50"
-            >
-              <Send size={12} /> Publier
-            </button>
-          </div>
-        )}
-
-        {canComment && closeMode && (
-          <div className="border-t border-emerald-100 bg-emerald-50/50 px-3 py-3 space-y-2">
-            <p className="text-[9px] font-black uppercase tracking-widest text-emerald-700">
-              Clôturer — commentaire + photo (optionnelle)
-            </p>
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              rows={2}
-              required
-              placeholder="Ex. étiquettes posées, photo jointe…"
-              className="w-full text-xs border border-emerald-200 rounded-xl px-3 py-2 bg-white"
-            />
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => onPickDraftImage(e.target.files?.[0] || null)}
-            />
-            {draftPreview ? (
-              <div className="relative inline-block">
-                <img src={draftPreview} alt="Aperçu" className="h-16 rounded-lg object-cover" />
-                <button
-                  type="button"
-                  onClick={clearDraftImage}
-                  className="absolute -top-1 -right-1 p-0.5 rounded-full bg-black/70 text-white"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            ) : (
+            {(t.status === 'open' || t.status === 'doing') && canClose && (
               <button
                 type="button"
-                onClick={() => fileRef.current?.click()}
-                className="text-[10px] font-bold uppercase tracking-widest text-emerald-700 flex items-center gap-1"
-              >
-                <ImagePlus size={12} /> Joindre une preuve photo
-              </button>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={posting || saving || !draft.trim()}
-                onClick={() => postComment('close')}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-[10px] font-black uppercase tracking-widest touch-manipulation disabled:opacity-50"
-              >
-                <CheckCircle2 size={12} /> Confirmer clôture
-              </button>
-              <button
-                type="button"
-                disabled={posting}
+                disabled={saving}
                 onClick={() => {
-                  setCloseMode(false);
+                  setCloseMode(true);
+                  setDraft('');
                   clearDraftImage();
                 }}
-                className="px-3 py-2 rounded-xl bg-white border border-gray-200 text-gray-600 text-[10px] font-black uppercase tracking-widest"
+                className="flex-1 min-w-[7rem] flex items-center justify-center gap-1.5 px-3 py-3 rounded-2xl bg-emerald-600 text-white text-sm font-semibold touch-manipulation disabled:opacity-50"
               >
-                Annuler
+                <CheckCircle2 size={14} /> Clôturer
               </button>
-            </div>
+            )}
+            {t.status === 'done' && canClose && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setStatus('open')}
+                className="flex-1 flex items-center justify-center gap-1.5 px-3 py-3 rounded-2xl bg-[#F5F5F4] text-[#141414] text-sm font-semibold border border-[#141414]/08 touch-manipulation disabled:opacity-50"
+              >
+                <RotateCcw size={14} /> Rouvrir
+              </button>
+            )}
           </div>
         )}
-      </div>
-
-      {canComment && (
-        <div className="flex flex-wrap gap-2 pt-1">
-          {t.status === 'open' && isMine && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => setStatus('doing')}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest touch-manipulation disabled:opacity-50"
-            >
-              <Play size={12} /> En cours
-            </button>
-          )}
-          {(t.status === 'open' || t.status === 'doing') && canClose && !closeMode && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => {
-                setCloseMode(true);
-                setDraft('');
-                clearDraftImage();
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-[10px] font-black uppercase tracking-widest touch-manipulation disabled:opacity-50"
-            >
-              <CheckCircle2 size={12} /> Clôturer
-            </button>
-          )}
-          {t.status === 'done' && canClose && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => setStatus('open')}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gray-100 text-gray-700 text-[10px] font-black uppercase tracking-widest touch-manipulation disabled:opacity-50"
-            >
-              <RotateCcw size={12} /> Rouvrir
-            </button>
-          )}
-          {!canClose && t.status !== 'done' && (
-            <span className="text-[10px] text-gray-400 flex items-center gap-1">
-              <Circle size={10} /> En attente de l’assigné
-            </span>
-          )}
-        </div>
-      )}
-    </article>
+      </motion.aside>
+    </div>
   );
 }
 
@@ -563,7 +718,6 @@ export default function TicketsView({
   const isAdmin =
     userProfile?.role === 'admin' || isMainAdminEmail(userProfile?.email);
 
-  /** Toujours « À faire » à l’ouverture — le travail assigné, pas les créations. */
   const [tab, setTab] = useState<FilterTab>('mine_open');
   const [mine, setMine] = useState<Ticket[]>([]);
   const [created, setCreated] = useState<Ticket[]>([]);
@@ -574,7 +728,9 @@ export default function TicketsView({
   const [saving, setSaving] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [editingTicket, setEditingTicket] = useState<Ticket | null>(null);
+  const [focusTicketId, setFocusTicketId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [formOptionsOpen, setFormOptionsOpen] = useState(false);
 
   const [formTitle, setFormTitle] = useState('');
   const [formDescription, setFormDescription] = useState('');
@@ -693,6 +849,12 @@ export default function TicketsView({
 
   const openCount = mine.filter((t) => t.status === 'open' || t.status === 'doing').length;
 
+  const focusTicket = useMemo(() => {
+    if (!focusTicketId) return null;
+    const pools = [...mine, ...created, ...allTickets];
+    return pools.find((t) => t.id === focusTicketId) || null;
+  }, [focusTicketId, mine, created, allTickets]);
+
   const clearImageForm = () => {
     if (formImagePreview?.startsWith('blob:')) URL.revokeObjectURL(formImagePreview);
     setFormImageFile(null);
@@ -707,6 +869,7 @@ export default function TicketsView({
     setFormDescription('');
     setFormDueDate('');
     setFormSite('');
+    setFormOptionsOpen(false);
     clearImageForm();
   };
 
@@ -731,6 +894,7 @@ export default function TicketsView({
     setFormAssignee(t.assigneeEmail || '');
     setFormDueDate(t.dueDate || '');
     setFormSite(t.site || '');
+    setFormOptionsOpen(!!(t.description || t.dueDate || t.site));
     if (formImagePreview?.startsWith('blob:')) URL.revokeObjectURL(formImagePreview);
     setFormImageFile(null);
     setFormImagePreview(null);
@@ -854,9 +1018,14 @@ export default function TicketsView({
         doneAt: null,
       };
       await setDoc(ticketRef, payload);
-      onAlert('Ticket créé', 'success');
+      onAlert(
+        assigneeEmail === email
+          ? 'Ticket créé'
+          : `Ticket créé — assigné à ${assigneeDisplayName}`,
+        'success'
+      );
       closeForm();
-      setTab('created');
+      if (assigneeEmail === email) setTab('mine_open');
     } catch (err) {
       console.error(err);
       onAlert('Erreur lors de la création du ticket', 'error');
@@ -868,9 +1037,31 @@ export default function TicketsView({
   const showPreviewUrl =
     formImagePreview || (!formRemoveExistingImage ? formExistingImageUrl : null);
 
+  const tabBtn = (id: FilterTab, label: string) => {
+    const active = tab === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => setTab(id)}
+        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+          active
+            ? 'text-white border-transparent'
+            : 'bg-white text-[#141414]/55 border-[#141414]/10 hover:border-[#2B4B8C]/30'
+        }`}
+        style={active ? { backgroundColor: BRAND, borderColor: BRAND } : undefined}
+      >
+        {label}
+      </button>
+    );
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 md:h-full bg-[#F5F5F4] md:overflow-hidden">
-      <div className="shrink-0 bg-white border-b border-gray-200 px-4 md:px-8 py-4 flex items-center gap-3 sticky top-0 z-40">
+      <div
+        className="shrink-0 border-b border-[#141414]/08 px-4 md:px-8 py-4 flex items-center gap-3 sticky top-0 z-40"
+        style={{ background: `linear-gradient(180deg, ${BRAND_SOFT}, #fff 85%)` }}
+      >
         {onMenuClick && (
           <button
             type="button"
@@ -878,31 +1069,33 @@ export default function TicketsView({
               e.stopPropagation();
               onMenuClick();
             }}
-            className="md:hidden p-2 hover:bg-gray-100 rounded-xl transition-all touch-manipulation"
+            className="md:hidden p-2 hover:bg-[#141414]/05 rounded-xl transition-all touch-manipulation"
             aria-label="Ouvrir le menu"
           >
             <Menu size={20} />
           </button>
         )}
         <div className="flex-1 min-w-0">
-          <h2 className="text-sm font-black uppercase tracking-widest text-gray-900 flex items-center gap-2">
-            <ClipboardList className="text-indigo-600 shrink-0" size={18} />
+          <h2 className="text-base font-semibold text-[#141414] flex items-center gap-2">
+            <ClipboardList className="shrink-0" size={18} style={{ color: BRAND }} />
             Tickets
             {openCount > 0 && (
-              <span className="ml-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">
+              <span
+                className="ml-0.5 px-2 py-0.5 rounded-lg text-white text-[11px] font-semibold"
+                style={{ backgroundColor: BRAND }}
+              >
                 {openCount}
               </span>
             )}
           </h2>
-          <p className="text-[10px] font-mono text-gray-400 font-bold mt-0.5">
-            Suivi des tâches assignées
-          </p>
+          <p className="text-xs text-[#141414]/45 mt-0.5">Votre travail assigné</p>
         </div>
         {canCreate && (
           <button
             type="button"
             onClick={openCreate}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-2 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-indigo-700 touch-manipulation"
+            className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 text-white rounded-xl text-xs font-semibold touch-manipulation"
+            style={{ backgroundColor: BRAND }}
           >
             <Plus size={14} />
             Nouveau
@@ -910,81 +1103,49 @@ export default function TicketsView({
         )}
       </div>
 
-      <div className="shrink-0 px-4 md:px-8 pt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setTab('mine_open')}
-          className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border ${
-            tab === 'mine_open'
-              ? 'bg-indigo-600 text-white border-indigo-600'
-              : 'bg-white text-gray-500 border-gray-200'
-          }`}
-        >
-          À faire ({openCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('mine_done')}
-          className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border ${
-            tab === 'mine_done'
-              ? 'bg-indigo-600 text-white border-indigo-600'
-              : 'bg-white text-gray-500 border-gray-200'
-          }`}
-        >
-          Clos
-        </button>
-        {canCreate && (
-          <button
-            type="button"
-            onClick={() => setTab('created')}
-            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border ${
-              tab === 'created'
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-gray-500 border-gray-200'
-            }`}
-          >
-            Créés par moi
-          </button>
-        )}
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setTab('all')}
-            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border ${
-              tab === 'all'
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-gray-500 border-gray-200'
-            }`}
-          >
-            Tous
-          </button>
-        )}
+      <div className="shrink-0 px-4 md:px-8 pt-3 flex flex-wrap items-center gap-2">
+        {tabBtn('mine_open', `À faire (${openCount})`)}
+        {tabBtn('mine_done', 'Clos')}
+        {canCreate && tabBtn('created', 'Créés par moi')}
+        {isAdmin && tabBtn('all', 'Tous')}
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6 pb-24">
         {loading ? (
           <div className="flex justify-center py-16">
-            <Loader2 className="animate-spin text-indigo-600" size={28} />
+            <Loader2 className="animate-spin" size={28} style={{ color: BRAND }} />
           </div>
         ) : list.length === 0 ? (
-          <div className="bg-white rounded-2xl border border-dashed border-gray-200 p-12 text-center">
-            <p className="text-gray-400 text-sm">Aucun ticket dans cet onglet.</p>
+          <div className="max-w-md mx-auto mt-8 text-center px-6 py-12 rounded-3xl bg-white border border-[#141414]/06">
+            <ClipboardList className="mx-auto mb-3 text-[#141414]/25" size={36} />
+            <p className="text-[#141414] font-semibold">
+              {tab === 'mine_open' ? 'Rien à faire — nickel' : 'Aucun ticket dans cet onglet'}
+            </p>
+            <p className="text-xs text-[#141414]/45 mt-1">
+              {tab === 'mine_open'
+                ? 'Les nouvelles tâches assignées apparaîtront ici.'
+                : 'Changez d’onglet ou créez un ticket.'}
+            </p>
+            {canCreate && tab === 'mine_open' && (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="mt-5 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-white text-xs font-semibold"
+                style={{ backgroundColor: BRAND }}
+              >
+                <Plus size={14} /> Créer un ticket
+              </button>
+            )}
           </div>
         ) : (
-          <div className="max-w-3xl mx-auto space-y-3">
-            {list.map((t) => (
-              <TicketCard
+          <div className="max-w-2xl mx-auto rounded-2xl overflow-hidden border border-[#141414]/08 bg-white shadow-sm">
+            {list.map((t, i) => (
+              <TicketRow
                 key={t.id}
                 ticket={t}
-                email={email}
-                userUid={userUid}
-                userProfile={userProfile}
-                isAdmin={isAdmin}
-                saving={saving}
-                onAlert={onAlert}
-                onEdit={openEdit}
-                onLightbox={setLightboxUrl}
-                setSaving={setSaving}
+                index={i}
+                selected={focusTicketId === t.id}
+                onOpen={(ticket) => setFocusTicketId(ticket.id || null)}
               />
             ))}
           </div>
@@ -992,54 +1153,82 @@ export default function TicketsView({
       </div>
 
       <AnimatePresence>
+        {focusTicket && !formOpen && (
+          <TicketFocusPanel
+            key={focusTicket.id}
+            ticket={focusTicket}
+            email={email}
+            userUid={userUid}
+            userProfile={userProfile}
+            isAdmin={isAdmin}
+            saving={saving}
+            onAlert={onAlert}
+            onEdit={openEdit}
+            onLightbox={setLightboxUrl}
+            onClose={() => setFocusTicketId(null)}
+            setSaving={setSaving}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
         {formOpen && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4">
             <motion.div
-              initial={{ opacity: 0, y: 24 }}
+              initial={{ opacity: 0, y: 28 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 24 }}
+              exit={{ opacity: 0, y: 28 }}
               className="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92vh] overflow-y-auto shadow-2xl"
             >
-              <div className="sticky top-0 bg-white border-b border-gray-100 px-5 py-4 flex items-center justify-between">
-                <h3 className="text-sm font-black uppercase tracking-widest">
+              <div className="sticky top-0 bg-white border-b border-[#141414]/08 px-5 py-4 flex items-center justify-between z-10">
+                <h3 className="text-base font-semibold text-[#141414]">
                   {editingTicket ? 'Modifier le ticket' : 'Nouveau ticket'}
                 </h3>
                 <button
                   type="button"
                   onClick={closeForm}
-                  className="p-2 hover:bg-gray-100 rounded-xl"
+                  className="p-2 hover:bg-[#F5F5F4] rounded-xl"
                 >
                   <X size={18} />
                 </button>
               </div>
               <form onSubmit={handleSaveForm} className="p-5 space-y-4">
                 <div>
-                  <label className="block text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">
-                    Titre *
-                  </label>
+                  <label className="block text-xs font-medium text-[#141414]/50 mb-1">Titre *</label>
                   <input
                     required
                     value={formTitle}
                     onChange={(e) => setFormTitle(e.target.value)}
-                    className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 bg-gray-50"
+                    className="w-full text-sm border border-[#141414]/12 rounded-xl px-3 py-2.5 bg-[#F5F5F4] focus:outline-none focus:border-[#2B4B8C]/50"
                     placeholder="Ex. Étiquettes frigo Rieti"
                   />
                 </div>
                 <div>
-                  <label className="block text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">
-                    Description
-                  </label>
-                  <textarea
-                    value={formDescription}
-                    onChange={(e) => setFormDescription(e.target.value)}
-                    rows={4}
-                    className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 bg-gray-50"
-                    placeholder="Décrivez le besoin…"
-                  />
+                  <label className="block text-xs font-medium text-[#141414]/50 mb-1">Assigné à *</label>
+                  <select
+                    required
+                    value={formAssignee}
+                    onChange={(e) => setFormAssignee(e.target.value)}
+                    className="w-full text-sm border border-[#141414]/12 rounded-xl px-3 py-2.5 bg-[#F5F5F4] focus:outline-none"
+                  >
+                    {formAssignee &&
+                      !assigneesSorted.some(
+                        (a) => a.email.toLowerCase() === formAssignee.toLowerCase()
+                      ) && (
+                        <option value={formAssignee}>
+                          {resolveAssigneeName(formAssignee)}
+                        </option>
+                      )}
+                    {assigneesSorted.map((a) => (
+                      <option key={a.email} value={a.email}>
+                        {assigneeLabel(a, employeesById)}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
-                  <label className="block text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">
-                    Image (optionnel)
+                  <label className="block text-xs font-medium text-[#141414]/50 mb-1">
+                    Photo (optionnel)
                   </label>
                   <input
                     ref={fileInputRef}
@@ -1050,7 +1239,7 @@ export default function TicketsView({
                     onChange={(e) => onPickImage(e.target.files?.[0] || null)}
                   />
                   {showPreviewUrl ? (
-                    <div className="relative rounded-xl overflow-hidden border border-gray-200 bg-gray-50">
+                    <div className="relative rounded-xl overflow-hidden border border-[#141414]/10 bg-[#F5F5F4]">
                       <img
                         src={showPreviewUrl}
                         alt="Aperçu"
@@ -1077,81 +1266,94 @@ export default function TicketsView({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 text-gray-500 text-xs font-bold touch-manipulation"
+                      className="w-full flex items-center justify-center gap-2 py-4 rounded-xl border border-dashed border-[#2B4B8C]/35 bg-[#2B4B8C]/[0.04] text-[#2B4B8C] text-sm font-medium touch-manipulation"
                     >
-                      <ImagePlus size={16} />
-                      Photo / image (ex. frigo, étiquettes…)
+                      <ImagePlus size={18} />
+                      Photo terrain
                     </button>
                   )}
                   {showPreviewUrl && (
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="mt-2 text-[10px] font-bold uppercase tracking-widest text-indigo-600"
+                      className="mt-2 text-xs font-medium text-[#2B4B8C]"
                     >
                       Remplacer l’image
                     </button>
                   )}
                 </div>
-                <div>
-                  <label className="block text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">
-                    Assigné à *
-                  </label>
-                  <select
-                    required
-                    value={formAssignee}
-                    onChange={(e) => setFormAssignee(e.target.value)}
-                    className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 bg-gray-50"
-                  >
-                    {formAssignee &&
-                      !assigneesSorted.some(
-                        (a) => a.email.toLowerCase() === formAssignee.toLowerCase()
-                      ) && (
-                        <option value={formAssignee}>
-                          {resolveAssigneeName(formAssignee)}
-                        </option>
-                      )}
-                    {assigneesSorted.map((a) => (
-                      <option key={a.email} value={a.email}>
-                        {assigneeLabel(a, employeesById)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">
-                      Échéance
-                    </label>
-                    <input
-                      type="date"
-                      value={formDueDate}
-                      onChange={(e) => setFormDueDate(e.target.value)}
-                      className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 bg-gray-50"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[9px] font-black uppercase tracking-widest text-gray-400 mb-1">
-                      Site
-                    </label>
-                    <select
-                      value={formSite}
-                      onChange={(e) => setFormSite(e.target.value)}
-                      className="w-full text-sm border border-gray-200 rounded-xl px-3 py-2.5 bg-gray-50"
+
+                <button
+                  type="button"
+                  onClick={() => setFormOptionsOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-1 py-1 text-xs font-medium text-[#141414]/55"
+                >
+                  <span>Options (description, site, échéance)</span>
+                  <ChevronRight
+                    size={14}
+                    className={`transition-transform ${formOptionsOpen ? 'rotate-90' : ''}`}
+                  />
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {formOptionsOpen && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      className="overflow-hidden space-y-4"
                     >
-                      <option value="">—</option>
-                      {SITES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#141414]/50 mb-1">
+                          Description
+                        </label>
+                        <textarea
+                          value={formDescription}
+                          onChange={(e) => setFormDescription(e.target.value)}
+                          rows={4}
+                          className="w-full text-sm border border-[#141414]/12 rounded-xl px-3 py-2.5 bg-[#F5F5F4] focus:outline-none"
+                          placeholder="Décrivez le besoin…"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-[#141414]/50 mb-1">
+                            Échéance
+                          </label>
+                          <input
+                            type="date"
+                            value={formDueDate}
+                            onChange={(e) => setFormDueDate(e.target.value)}
+                            className="w-full text-sm border border-[#141414]/12 rounded-xl px-3 py-2.5 bg-[#F5F5F4]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#141414]/50 mb-1">
+                            Site
+                          </label>
+                          <select
+                            value={formSite}
+                            onChange={(e) => setFormSite(e.target.value)}
+                            className="w-full text-sm border border-[#141414]/12 rounded-xl px-3 py-2.5 bg-[#F5F5F4]"
+                          >
+                            <option value="">—</option>
+                            {SITES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
                 <button
                   type="submit"
                   disabled={saving}
-                  className="w-full py-3.5 bg-indigo-600 text-white rounded-2xl text-xs font-black uppercase tracking-widest disabled:opacity-50 touch-manipulation"
+                  className="w-full py-3.5 text-white rounded-2xl text-sm font-semibold disabled:opacity-50 touch-manipulation"
+                  style={{ backgroundColor: BRAND }}
                 >
                   {saving
                     ? editingTicket
@@ -1183,8 +1385,8 @@ export default function TicketsView({
             </button>
             <img
               src={lightboxUrl}
-              alt="Pièce jointe"
-              className="max-w-full max-h-[90vh] rounded-xl object-contain"
+              alt="Aperçu"
+              className="max-w-full max-h-full object-contain rounded-lg"
               onClick={(e) => e.stopPropagation()}
             />
           </div>
