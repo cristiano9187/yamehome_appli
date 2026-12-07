@@ -11,9 +11,10 @@
     "test:prospect-whatsapp": "node scripts/test-prospect-whatsapp.js",
     "test:receipt-whatsapp": "node scripts/test-receipt-whatsapp.js",
     "test:ticket-whatsapp": "node scripts/test-ticket-whatsapp.js",
+    "test:ticket-comment-notify": "node scripts/test-ticket-comment-notify.js",
     "deploy:prospect-email": "cd .. && firebase deploy --only functions:archive:onProspectCreatedSendEmail",
     "deploy:receipt-whatsapp": "cd .. && firebase deploy --only functions:archive:onReceiptCreatedSendWhatsApp",
-    "deploy:ticket-notify": "cd .. && firebase deploy --only functions:archive:onTicketCreatedNotify,functions:archive:onTicketReassignedNotify"
+    "deploy:ticket-notify": "cd .. && firebase deploy --only functions:archive:onTicketCreatedNotify,functions:archive:onTicketReassignedNotify,functions:archive:onTicketCommentCreatedNotify"
   },
   "dependencies": {
     "firebase-admin": "^13.4.0",
