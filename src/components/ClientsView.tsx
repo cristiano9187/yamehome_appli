@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { addDoc, collection, deleteDoc, deleteField, doc, getDocs, onSnapshot, orderBy, query, setDoc, updateDoc } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, deleteField, doc, getDocs, limit, onSnapshot, orderBy, query, setDoc, updateDoc } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { ClientIdDocKind, ClientIdDocument, ClientProfile, ClientProfileSeed, Prospect, ReceiptData, UserProfile } from '../types';
@@ -108,7 +108,7 @@ export default function ClientsView({ onMenuClick, userProfile, onAlert, onOpenR
   const [showMobileDetail, setShowMobileDetail] = useState(false);
 
   useEffect(() => {
-    const q = query(collection(db, 'clients'), orderBy('lastName'));
+    const q = query(collection(db, 'clients'), orderBy('lastName'), limit(300));
     const unsub = onSnapshot(
       q,
       (snap) => {
@@ -124,7 +124,7 @@ export default function ClientsView({ onMenuClick, userProfile, onAlert, onOpenR
   }, []);
 
   useEffect(() => {
-    const q = query(collection(db, 'prospects'), orderBy('updatedAt', 'desc'));
+    const q = query(collection(db, 'prospects'), orderBy('updatedAt', 'desc'), limit(200));
     const unsub = onSnapshot(
       q,
       (snap) => {

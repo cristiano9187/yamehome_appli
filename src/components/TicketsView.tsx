@@ -3,6 +3,8 @@ import {
   addDoc,
   collection,
   doc,
+  getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -767,7 +769,11 @@ export default function TicketsView({
 
   useEffect(() => {
     if (!email) return;
-    const qMine = query(collection(db, 'tickets'), where('assigneeEmail', '==', email));
+    const qMine = query(
+      collection(db, 'tickets'),
+      where('assigneeEmail', '==', email),
+      limit(100),
+    );
     const unsub = onSnapshot(
       qMine,
       (snap) => {
@@ -787,7 +793,11 @@ export default function TicketsView({
 
   useEffect(() => {
     if (!canCreate || !userUid) return;
-    const qCreated = query(collection(db, 'tickets'), where('createdByUid', '==', userUid));
+    const qCreated = query(
+      collection(db, 'tickets'),
+      where('createdByUid', '==', userUid),
+      limit(100),
+    );
     const unsub = onSnapshot(
       qCreated,
       (snap) => {
@@ -802,32 +812,51 @@ export default function TicketsView({
 
   useEffect(() => {
     if (!isAdmin) return;
+    // Borné : pas de snapshot sur toute l’historique tickets.
+    const qAll = query(collection(db, 'tickets'), orderBy('updatedAt', 'desc'), limit(150));
     const unsub = onSnapshot(
-      collection(db, 'tickets'),
+      qAll,
       (snap) => {
         const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Ticket));
-        rows.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
         setAllTickets(rows);
       },
-      (err) => console.error('tickets all listen:', err)
+      (err) => {
+        console.error('tickets all listen:', err);
+        // Fallback sans orderBy si index manquant
+        void getDocs(query(collection(db, 'tickets'), limit(150))).then((snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Ticket));
+          rows.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+          setAllTickets(rows);
+        });
+      }
     );
     return () => unsub();
   }, [isAdmin]);
 
   useEffect(() => {
     if (!canCreate && !isAdmin) return;
-    const unsub = onSnapshot(collection(db, 'authorized_emails'), (snap) => {
-      setAssignees(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AuthorizedEmail)));
+    let cancelled = false;
+    void getDocs(collection(db, 'authorized_emails')).then((snap) => {
+      if (!cancelled) {
+        setAssignees(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AuthorizedEmail)));
+      }
     });
-    return () => unsub();
+    return () => {
+      cancelled = true;
+    };
   }, [canCreate, isAdmin]);
 
   useEffect(() => {
     if (!canCreate && !isAdmin) return;
-    const unsub = onSnapshot(collection(db, 'employees'), (snap) => {
-      setEmployees(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Employee)));
+    let cancelled = false;
+    void getDocs(collection(db, 'employees')).then((snap) => {
+      if (!cancelled) {
+        setEmployees(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Employee)));
+      }
     });
-    return () => unsub();
+    return () => {
+      cancelled = true;
+    };
   }, [canCreate, isAdmin]);
 
   useEffect(() => {
