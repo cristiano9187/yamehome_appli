@@ -77,6 +77,8 @@ import {
   deleteDoc,
   doc,
   updateDoc,
+  getDocs,
+  limit,
 } from 'firebase/firestore';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { upsertPublicCalendar, deletePublicCalendar } from '../utils/publicCalendar';
@@ -289,7 +291,7 @@ export default function CalendarView({
     setIdDocUploading(false);
   }, [selectedBookingContext?.receipt.id, selectedBookingContext?.segment.id]);
 
-  /** Pièce d'identité sur la fiche client (même personne que le reçu). */
+  /** Pièce d'identité sur la fiche client — lookups ciblés (pas de snapshot full `clients`). */
   useEffect(() => {
     if (!selectedBookingContext) {
       setGuestIdDocument(null);
@@ -297,24 +299,60 @@ export default function CalendarView({
       return;
     }
     const guest = selectedBookingContext.receipt;
-    const unsub = onSnapshot(
-      collection(db, 'clients'),
-      (snap) => {
-        const clients = snap.docs.map((d) => ({ id: d.id, ...d.data() } as ClientProfile));
-        const matches = clients.filter((c) => sameContact(c, guest));
+    let cancelled = false;
+    (async () => {
+      try {
+        const byId = new Map<string, ClientProfile>();
+        const mergeSnap = (snap: Awaited<ReturnType<typeof getDocs>>) => {
+          snap.docs.forEach((d) => {
+            byId.set(d.id, { id: d.id, ...(d.data() as object) } as ClientProfile);
+          });
+        };
+        const tasks: Promise<void>[] = [];
+        if (guest.phone?.trim()) {
+          tasks.push(
+            getDocs(
+              query(collection(db, 'clients'), where('phone', '==', guest.phone.trim()), limit(8)),
+            ).then(mergeSnap),
+          );
+        }
+        if (guest.email?.trim()) {
+          tasks.push(
+            getDocs(
+              query(collection(db, 'clients'), where('email', '==', guest.email.trim()), limit(8)),
+            ).then(mergeSnap),
+          );
+        }
+        if (guest.lastName?.trim()) {
+          tasks.push(
+            getDocs(
+              query(
+                collection(db, 'clients'),
+                where('lastName', '==', guest.lastName.trim()),
+                limit(20),
+              ),
+            ).then(mergeSnap),
+          );
+        }
+        await Promise.all(tasks);
+        if (cancelled) return;
+        const matches = [...byId.values()].filter((c) => sameContact(c, guest));
         const withDoc = matches.find((c) => Boolean(c.idDocument?.downloadUrl));
         const pick = withDoc || matches[0] || null;
         setMatchedClientId(pick?.id || null);
         setGuestIdDocument(pick?.idDocument?.downloadUrl ? pick.idDocument! : null);
         if (pick?.idDocument?.kind) setCheckInIdKind(pick.idDocument.kind);
-      },
-      (err) => {
+      } catch (err) {
         console.warn('Client ID lookup failed:', err);
-        setGuestIdDocument(null);
-        setMatchedClientId(null);
+        if (!cancelled) {
+          setGuestIdDocument(null);
+          setMatchedClientId(null);
+        }
       }
-    );
-    return unsub;
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [
     selectedBookingContext?.receipt.id,
     selectedBookingContext?.receipt.firstName,

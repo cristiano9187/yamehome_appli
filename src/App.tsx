@@ -250,9 +250,14 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
-  const { mergedContacts, prospects: directoryProspects } = useContactDirectory(!!user && isAuthReady);
   const [prospectUiRequest, setProspectUiRequest] = useState<ProspectUiRequest | null>(null);
   const [view, setView] = useState<'form' | 'history' | 'calendar' | 'users' | 'prospects' | 'prepaidTokens' | 'technicians' | 'echeances' | 'costs' | 'caisse' | 'proInvoices' | 'maintenance' | 'keybox' | 'clients' | 'tickets'>('calendar');
+  /** Directory CRM : seulement sur les vues qui en ont besoin (évite full listen au login). */
+  const contactDirectoryEnabled =
+    !!user &&
+    isAuthReady &&
+    (view === 'prospects' || view === 'clients' || view === 'form');
+  const { mergedContacts, prospects: directoryProspects } = useContactDirectory(contactDirectoryEnabled);
   const [myOpenTicketCount, setMyOpenTicketCount] = useState(0);
   const [clientProfileSeed, setClientProfileSeed] = useState<ClientProfileSeed | null>(null);
   /** Vue où revenir après « Fermer » depuis l’aperçu lecture seule (calendrier, historique…). */
@@ -628,12 +633,14 @@ export default function App() {
 
   useEffect(() => {
     if (!isAuthReady || !user) return;
+    // Lazy : annuaire clients/agents seulement quand formulaire / calendrier (autocomplete).
+    if (view !== 'form' && view !== 'calendar') return;
     const loadDirectoryData = async () => {
       try {
         const [clientsSnap, agentsSnap, receiptsSnap] = await Promise.all([
-          getDocs(query(collection(db, 'clients'), orderBy('lastName'))),
-          getDocs(query(collection(db, 'agents'), orderBy('name'))),
-          getDocs(query(collection(db, 'receipts'), orderBy('createdAt', 'desc'), limit(500)))
+          getDocs(query(collection(db, 'clients'), orderBy('lastName'), limit(300))),
+          getDocs(query(collection(db, 'agents'), orderBy('name'), limit(100))),
+          getDocs(query(collection(db, 'receipts'), orderBy('createdAt', 'desc'), limit(200)))
         ]);
 
         const directoryClients = clientsSnap.docs.map(d => ({ id: d.id, ...d.data() } as ClientProfile));
@@ -687,7 +694,7 @@ export default function App() {
       }
     };
     loadDirectoryData();
-  }, [isAuthReady, user]);
+  }, [isAuthReady, user, view]);
 
   const upsertClientFromReceipt = useCallback(async (receipt: ReceiptData) => {
     if (!user?.uid || !receipt.lastName) return;
