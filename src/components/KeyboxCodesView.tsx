@@ -7,6 +7,8 @@ import {
   updateDoc,
   writeBatch,
   getDocs,
+  limit,
+  orderBy,
   query,
   where,
 } from 'firebase/firestore';
@@ -339,11 +341,9 @@ export default function KeyboxCodesView({
       return;
     }
     const unsub = onSnapshot(
-      collection(db, 'keybox_code_reveals'),
+      query(collection(db, 'keybox_code_reveals'), orderBy('at', 'desc'), limit(100)),
       (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as KeyboxCodeRevealLog))
-          .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as KeyboxCodeRevealLog));
         setCodeReveals(list);
       },
       (err) => {

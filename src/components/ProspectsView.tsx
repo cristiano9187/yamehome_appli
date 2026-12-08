@@ -3,6 +3,7 @@ import {
   addDoc,
   collection,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -263,7 +264,7 @@ export default function ProspectsView({
   }, []);
 
   useEffect(() => {
-    const q = query(collection(db, 'prospects'), orderBy('updatedAt', 'desc'));
+    const q = query(collection(db, 'prospects'), orderBy('updatedAt', 'desc'), limit(200));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -285,7 +286,11 @@ export default function ProspectsView({
     const month = currentDate.getMonth();
     const firstDayStr = `${year}-${String(month + 1).padStart(2, '0')}-01`;
     setLoadingReceipts(true);
-    const qReceipts = query(collection(db, 'receipts'), where('endDate', '>=', firstDayStr));
+    const qReceipts = query(
+      collection(db, 'receipts'),
+      where('endDate', '>=', firstDayStr),
+      limit(400),
+    );
     const unsub = onSnapshot(
       qReceipts,
       (snapshot) => {
