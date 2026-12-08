@@ -560,7 +560,6 @@ function TicketFocusPanel({
                   ref={fileRef}
                   type="file"
                   accept="image/*"
-                  capture="environment"
                   className="hidden"
                   onChange={(e) => onPickDraftImage(e.target.files?.[0] || null)}
                 />
@@ -581,7 +580,7 @@ function TicketFocusPanel({
                     onClick={() => fileRef.current?.click()}
                     className="text-xs font-medium text-[#2B4B8C] flex items-center gap-1"
                   >
-                    <ImagePlus size={14} /> Image
+                    <ImagePlus size={14} /> Joindre une photo
                   </button>
                 )}
                 <button
@@ -613,7 +612,6 @@ function TicketFocusPanel({
                   ref={fileRef}
                   type="file"
                   accept="image/*"
-                  capture="environment"
                   className="hidden"
                   onChange={(e) => onPickDraftImage(e.target.files?.[0] || null)}
                 />
@@ -1240,7 +1238,6 @@ export default function TicketsView({
                     ref={fileInputRef}
                     type="file"
                     accept="image/*"
-                    capture="environment"
                     className="hidden"
                     onChange={(e) => onPickImage(e.target.files?.[0] || null)}
                   />
