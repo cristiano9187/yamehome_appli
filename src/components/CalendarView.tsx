@@ -949,16 +949,26 @@ export default function CalendarView({
     return { occupied, blocked, cleaning, free, total: occupied + blocked + cleaning + free };
   }, [groupedUnits, mobileDay, viewMode, receipts, blockedDates, cleaningBookingByCell, cleaningSlotsMap]);
 
+  /**
+   * Bulles dispo sous chaque jour (header semaine mobile) — sans chiffre.
+   * Seuil clair sur le ratio libres / total unités affichées :
+   * - vert : ≥ 50 % de logements encore libres
+   * - orange : au moins 1 libre et < 50 % libres (partiellement libre)
+   * - rouge : 0 libre ce jour-là
+   */
   const mobileWeekOccupancy = useMemo(() => {
     return mobileWeekDays.map((date) => {
-      let busy = 0;
+      let free = 0;
+      let total = 0;
       for (const group of groupedUnits) {
         for (const unit of group.units) {
-          const kind = getMobileCellKind(unit.slug, date);
-          if (kind !== 'free') busy += 1;
+          total += 1;
+          if (getMobileCellKind(unit.slug, date) === 'free') free += 1;
         }
       }
-      return { date, busy };
+      const tone: 'green' | 'orange' | 'red' =
+        total <= 0 || free <= 0 ? 'red' : free / total >= 0.5 ? 'green' : 'orange';
+      return { date, free, total, tone };
     });
   }, [mobileWeekDays, groupedUnits, viewMode, receipts, blockedDates, cleaningBookingByCell, cleaningSlotsMap]);
 
@@ -1562,10 +1572,22 @@ export default function CalendarView({
                 <div className="px-2 py-2 text-[9px] font-black uppercase tracking-widest text-gray-400 flex items-end">
                   Logement
                 </div>
-                {mobileWeekOccupancy.map(({ date, busy }) => {
+                {mobileWeekOccupancy.map(({ date, free, total, tone }) => {
                   const dateStr = getLocalDateString(date);
                   const selected = dateStr === mobileDayStr;
                   const today = dateStr === getLocalDateString(new Date());
+                  const toneLabel =
+                    tone === 'green'
+                      ? 'disponibilité bonne (≥ 50 % libres)'
+                      : tone === 'orange'
+                        ? 'disponibilité partielle (< 50 % libres)'
+                        : 'plus aucun logement libre';
+                  const toneDotClass =
+                    tone === 'green'
+                      ? 'bg-emerald-400'
+                      : tone === 'orange'
+                        ? 'bg-amber-400'
+                        : 'bg-red-400';
                   return (
                     <button
                       key={`h-${dateStr}`}
@@ -1582,24 +1604,19 @@ export default function CalendarView({
                       className={`py-1.5 text-center touch-manipulation transition-colors ${
                         selected ? 'bg-[#2B4B8C]' : today ? 'bg-white/10' : ''
                       }`}
+                      aria-label={`${date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} — ${toneLabel}${total > 0 ? ` (${free}/${total} libres)` : ''}`}
                     >
                       <div className={`text-[9px] font-black uppercase ${selected ? 'text-white/80' : 'text-gray-400'}`}>
                         {date.toLocaleDateString('fr-FR', { weekday: 'narrow' })}
                       </div>
                       <div className="text-[10px] font-black leading-tight">{date.getDate()}</div>
-                      <div
-                        className={`mx-auto mt-0.5 min-w-[1rem] h-3.5 px-1 rounded-full text-[8px] font-black inline-flex items-center justify-center ${
-                          selected
-                            ? busy > 0
-                              ? 'bg-white text-[#2B4B8C]'
-                              : 'bg-white/20 text-white'
-                            : busy > 0
-                              ? 'bg-[#2B4B8C] text-white'
-                              : 'bg-white/10 text-gray-500'
+                      <span
+                        className={`mx-auto mt-0.5 block w-2 h-2 rounded-full ${toneDotClass} ${
+                          selected ? 'ring-2 ring-white/80' : ''
                         }`}
-                      >
-                        {busy}
-                      </div>
+                        title={toneLabel}
+                        aria-hidden
+                      />
                     </button>
                   );
                 })}
