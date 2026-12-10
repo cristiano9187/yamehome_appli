@@ -263,6 +263,20 @@ export function normalizeCleaningReport(raw: Record<string, unknown>): CleaningR
   };
 }
 
+/**
+ * Statut persisté à l’enregistrement.
+ * - planification → PRÉVU
+ * - validation → ANOMALIE / REPORTÉ / ANNULÉ inchangés ; sinon **EFFECTUÉ** (plus choisi à la main).
+ */
+export function statusForCleaningSubmit(
+  current: CleaningReport['status'],
+  mode: 'planning' | 'validate'
+): CleaningReport['status'] {
+  if (mode === 'planning') return 'PRÉVU';
+  if (current === 'ANOMALIE' || current === 'REPORTÉ' || current === 'ANNULÉ') return current;
+  return 'EFFECTUÉ';
+}
+
 export function validateCleaningReportForSubmit(r: CleaningReport): string | null {
   if (r.status === 'PRÉVU' || r.status === 'ANNULÉ') return null;
 

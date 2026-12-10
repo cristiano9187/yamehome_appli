@@ -43,6 +43,7 @@ import {
   cleaningSlotKey,
   isCleaningStatusAnnulé,
   legacyDamagesDisplayNote,
+  statusForCleaningSubmit,
 } from './cleaningReportUtils';
 import { syncReservationPublicCalendar, deleteAllReservationEventsForReceipt } from './utils/publicCalendar';
 import {
@@ -1043,7 +1044,7 @@ export default function App() {
     setCleaningReport(prev => ({ ...prev, [name]: value } as CleaningReport));
   };
 
-  const submitCleaningReport = async () => {
+  const submitCleaningReport = async (mode: 'planning' | 'validate' = 'validate') => {
     setCleaningSubmitHint(null);
     const allowedSites = userProfile?.allowedSites || [];
     const isMainAdmin = isMainAdminEmail(userProfile?.email);
@@ -1062,7 +1063,9 @@ export default function App() {
       return;
     }
 
-    const validationError = validateCleaningReportForSubmit(cleaningReport);
+    const finalStatus = statusForCleaningSubmit(cleaningReport.status, mode);
+    const reportToValidate: CleaningReport = { ...cleaningReport, status: finalStatus };
+    const validationError = validateCleaningReportForSubmit(reportToValidate);
     if (validationError) {
       setCleaningSubmitHint(validationError);
       setAlertType('error');
@@ -1071,7 +1074,7 @@ export default function App() {
     }
     setIsSaving(true);
     try {
-      const clean = canonicalizeCleaningReportFields(cleaningReport);
+      const clean = canonicalizeCleaningReportFields(reportToValidate);
       // Create a unique deterministic ID if not already present
       const reportId =
         clean.id || `CR-${clean.menageId}-${clean.calendarSlug}-${clean.dateIntervention}`;
@@ -1097,11 +1100,13 @@ export default function App() {
       setTimeout(() => {
         setAlertType('success');
         setAlertMessage(
-          cleaningReport.status === 'ANNULÉ'
+          finalStatus === 'ANNULÉ'
             ? 'Planning effacé !'
-            : cleaningReport.status === 'ANOMALIE'
+            : finalStatus === 'ANOMALIE'
               ? 'Anomalie enregistrée — l’équipe est notifiée sur WhatsApp.'
-              : 'Rapport enregistré !'
+              : finalStatus === 'PRÉVU'
+                ? 'Planification confirmée !'
+                : 'Rapport enregistré !'
         );
       }, 100);
     } catch (e) { 
@@ -2389,13 +2394,27 @@ export default function App() {
                     onChange={handleCleaningChange}
                   >
                     <option value="PRÉVU">📅 PRÉVU / PROGRAMMÉ</option>
-                    <option value="EFFECTUÉ">✅ EFFECTUÉ</option>
+                    {cleaningReport.status === 'EFFECTUÉ' && (
+                      <option value="EFFECTUÉ">✅ Passage terminé (actuel)</option>
+                    )}
                     <option value="ANOMALIE">⚠️ ANOMALIE SIGNALÉE</option>
                     <option value="REPORTÉ">⏳ REPORTÉ</option>
                   </select>
+                  {cleaningReport.status === 'PRÉVU' && (
+                    <p className="text-[10px] text-gray-500 mt-1.5 leading-snug">
+                      « Valider le rapport » enregistre un <strong>passage terminé</strong> automatiquement. Choisissez Anomalie ou Reporté seulement si besoin.
+                    </p>
+                  )}
+                  {cleaningReport.status === 'EFFECTUÉ' && (
+                    <p className="text-[10px] text-gray-500 mt-1.5 leading-snug">
+                      Déjà en passage terminé — « Valider » conserve ce statut, ou passez en Anomalie / Reporté.
+                    </p>
+                  )}
                 </div>
 
-                {(cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE') && (
+                {(cleaningReport.status === 'PRÉVU' ||
+                  cleaningReport.status === 'EFFECTUÉ' ||
+                  cleaningReport.status === 'ANOMALIE') && (
                   <div className="space-y-4 p-4 rounded-xl border border-gray-200 bg-gray-50/90">
                     <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">Contrôles obligatoires</p>
                     <div>
@@ -2465,7 +2484,7 @@ export default function App() {
                       )}
                       {cleaningReport.backupOnduleurFonctionne === 'NON' && (
                         <p className="text-[10px] text-amber-900 bg-amber-50/90 border border-amber-200/80 p-2.5 rounded-lg leading-snug">
-                          Détaillez l’onduleur dans le compte-rendu. Vous pouvez rester en <strong>« Effectué »</strong> si le passage est fait : la case du planning s’affichera en <strong>orange</strong> pour attirer l’œil. Utilisez <strong>« Anomalie signalée »</strong> seulement si l’intervention n’a pas pu être menée correctement.
+                          Détaillez l’onduleur dans le compte-rendu. Vous pouvez <strong>valider le rapport</strong> (passage terminé) si le passage est fait : la case du planning s’affichera en <strong>orange</strong> pour attirer l’œil. Utilisez <strong>« Anomalie signalée »</strong> seulement si l’intervention n’a pas pu être menée correctement.
                         </p>
                       )}
                         </>
@@ -2588,19 +2607,23 @@ export default function App() {
                     rows={5} 
                     className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
                     placeholder={
-                      cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE'
-                        ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, dégâts éventuels…"
-                        : cleaningReport.status === 'REPORTÉ'
-                          ? "Motif du report (20 caractères min.)…"
+                      cleaningReport.status === 'REPORTÉ'
+                        ? "Motif du report (20 caractères min.)…"
+                        : cleaningReport.status === 'PRÉVU' ||
+                            cleaningReport.status === 'EFFECTUÉ' ||
+                            cleaningReport.status === 'ANOMALIE'
+                          ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, dégâts éventuels…"
                           : "Commentaire sur l’état général…"
                     } 
                     value={cleaningReport.feedback} 
                     onChange={handleCleaningChange}
                   ></textarea>
-                  {(cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE') && (
+                  {(cleaningReport.status === 'PRÉVU' ||
+                    cleaningReport.status === 'EFFECTUÉ' ||
+                    cleaningReport.status === 'ANOMALIE') && (
                     <p className="text-[10px] text-gray-400">Un simple « RAS » n’est plus accepté — soyez précis. Le détail d’un dégât va aussi dans ce texte.</p>
                   )}
-                  {cleaningReport.status !== 'PRÉVU' && cleaningReport.status !== 'ANNULÉ' && (
+                  {cleaningReport.status !== 'ANNULÉ' && cleaningReport.status !== 'REPORTÉ' && (
                     <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 bg-white cursor-pointer">
                       <input
                         type="checkbox"
@@ -2658,29 +2681,69 @@ export default function App() {
                    </div>
                 ) : (
                   <div className="flex flex-col gap-3 mt-8">
-                    <div className="flex gap-4">
-                      <button 
-                        type="button"
-                        onClick={() => {
-                          setIsCleaningMode(false);
-                          setView('calendar');
-                        }} 
-                        className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-600 font-black py-4 rounded-xl text-xs uppercase tracking-widest transition-all"
-                      >
-                        Annuler
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={() => { void submitCleaningReport(); }} 
-                        disabled={isSaving || (cleaningReport.status !== 'PRÉVU' && (!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim()))} 
-                        className="flex-[2] bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg shadow-blue-600/20 uppercase text-xs tracking-widest transition-all disabled:opacity-50"
-                      >
-                        {isSaving ? 'ENVOI...' : cleaningReport.status === 'PRÉVU' ? 'CONFIRMER LA PLANIFICATION' : 'VALIDER LE RAPPORT'}
-                      </button>
-                    </div>
-                    {cleaningReport.status !== 'PRÉVU' && (!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim()) && (
+                    {cleaningReport.status === 'PRÉVU' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => { void submitCleaningReport('validate'); }}
+                          disabled={
+                            isSaving ||
+                            !cleaningReport.agentEtape1?.trim() ||
+                            !cleaningReport.agentEtape2?.trim()
+                          }
+                          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg shadow-blue-600/20 uppercase text-xs tracking-widest transition-all disabled:opacity-50"
+                        >
+                          {isSaving ? 'ENVOI...' : 'Valider le rapport'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { void submitCleaningReport('planning'); }}
+                          disabled={isSaving}
+                          className="w-full bg-gray-700 hover:bg-gray-800 text-white font-black py-3.5 rounded-xl uppercase text-[10px] tracking-widest transition-all disabled:opacity-50"
+                        >
+                          {isSaving ? 'ENVOI...' : 'Confirmer planification seulement'}
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            setIsCleaningMode(false);
+                            setView('calendar');
+                          }} 
+                          className="w-full bg-gray-100 hover:bg-gray-200 text-gray-600 font-black py-3.5 rounded-xl text-xs uppercase tracking-widest transition-all"
+                        >
+                          Annuler
+                        </button>
+                      </>
+                    ) : (
+                      <div className="flex gap-4">
+                        <button 
+                          type="button"
+                          onClick={() => {
+                            setIsCleaningMode(false);
+                            setView('calendar');
+                          }} 
+                          className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-600 font-black py-4 rounded-xl text-xs uppercase tracking-widest transition-all"
+                        >
+                          Annuler
+                        </button>
+                        <button 
+                          type="button"
+                          onClick={() => { void submitCleaningReport('validate'); }} 
+                          disabled={
+                            isSaving ||
+                            (!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim())
+                          } 
+                          className="flex-[2] bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg shadow-blue-600/20 uppercase text-xs tracking-widest transition-all disabled:opacity-50"
+                        >
+                          {isSaving ? 'ENVOI...' : 'Valider le rapport'}
+                        </button>
+                      </div>
+                    )}
+                    {(!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim()) &&
+                      cleaningReport.status !== 'ANNULÉ' && (
                       <p className="text-[10px] text-center text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg p-2">
-                        Renseignez <strong>Agent terrain</strong> et <strong>Contrôle qualité</strong> pour activer l’enregistrement.
+                        Renseignez <strong>Agent terrain</strong> et <strong>Contrôle qualité</strong> pour valider le rapport
+                        {cleaningReport.status === 'PRÉVU' ? ' (la planification seule ne les exige pas)' : ''}.
                       </p>
                     )}
                     {cleaningSubmitHint && (
