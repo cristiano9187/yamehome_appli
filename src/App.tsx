@@ -320,6 +320,22 @@ export default function App() {
     setProspectUiRequest({ kind: 'edit', prospectId, ts: Date.now() });
   }, [isAuthReady, user, urlParams]);
 
+  /**
+   * Deep-link contrôle logement : `?view=cleaning&menageId=&slug=&date=`
+   * (aussi `?menageId=` seul). Ouvre le Planning en mode Contrôle + overlay.
+   */
+  useEffect(() => {
+    if (!isAuthReady || !user) return;
+    const mId = (urlParams.get('menageId') || '').trim();
+    const viewParam = (urlParams.get('view') || '').trim().toLowerCase();
+    if (!mId && viewParam !== 'cleaning') return;
+    setView('calendar');
+    setCalendarViewMode('cleaning');
+    if (mId) {
+      setIsCleaningMode(true);
+    }
+  }, [isAuthReady, user, urlParams]);
+
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [alertType, setAlertType] = useState<'info' | 'error' | 'success'>('info');
@@ -600,8 +616,8 @@ export default function App() {
           setView('form');
         }
       } else if (mId) {
-        const date = urlParams.get('date');
-        const slug = urlParams.get('slug');
+        const date = (urlParams.get('date') || '').trim();
+        const slug = (urlParams.get('slug') || '').trim();
         let q;
         if (date && slug) {
           q = query(
@@ -620,6 +636,13 @@ export default function App() {
           const raw = cr.data() as Record<string, unknown>;
           setCleaningReport(normalizeCleaningReport({ id: cr.id, ...raw }));
           setIsCleaningReadOnly(true);
+          setIsCleaningMode(true);
+          setView('calendar');
+          setCalendarViewMode('cleaning');
+        } else {
+          setIsCleaningMode(false);
+          setAlertType('error');
+          setAlertMessage('Rapport de contrôle logement introuvable pour ce lien.');
         }
       }
     } catch (e) { 
@@ -994,7 +1017,7 @@ export default function App() {
     const isAllowed = allowedApartments.some(apt => TARIFS[apt]?.units?.includes(cleaningReport.calendarSlug));
 
     if (!isAllowed) {
-      const msg = "Vous n'êtes pas autorisé à gérer le ménage pour ce logement.";
+      const msg = "Vous n'êtes pas autorisé à gérer le contrôle logement pour ce bien.";
       setCleaningSubmitHint(msg);
       setAlertType('error');
       setAlertMessage(msg);
@@ -1035,7 +1058,13 @@ export default function App() {
       // Then show alert
       setTimeout(() => {
         setAlertType('success');
-        setAlertMessage(cleaningReport.status === 'ANNULÉ' ? "Planning effacé !" : "Rapport enregistré !");
+        setAlertMessage(
+          cleaningReport.status === 'ANNULÉ'
+            ? 'Planning effacé !'
+            : cleaningReport.status === 'ANOMALIE'
+              ? 'Anomalie enregistrée — l’équipe est notifiée sur WhatsApp.'
+              : 'Rapport enregistré !'
+        );
       }, 100);
     } catch (e) { 
       handleFirestoreError(e, OperationType.WRITE, 'cleaning_reports');
@@ -2215,37 +2244,40 @@ export default function App() {
             >
               <div className="flex items-center gap-2 mb-6">
                 <ClipboardCheck className="text-blue-600" size={24} />
-                <h1 className="text-2xl font-black italic tracking-tighter uppercase">MÉNAGE YAMEHOME</h1>
+                <h1 className="text-2xl font-black italic tracking-tighter uppercase">Contrôle logement</h1>
               </div>
               
               <div className="bg-gray-50 p-4 rounded-xl mb-6 border border-gray-100">
-                <p className="text-[10px] text-gray-400 uppercase font-black tracking-widest mb-1">Détails Intervention</p>
+                <p className="text-[10px] text-gray-400 uppercase font-black tracking-widest mb-1">Détails du passage</p>
                 <p className="text-sm font-bold">{cleaningReport.calendarSlug || 'N/A'} — {cleaningReport.dateIntervention}</p>
+                {cleaningReport.menageId && cleaningReport.menageId !== 'MANUAL' && (
+                  <p className="text-[11px] text-gray-500 mt-1">Lié au reçu {cleaningReport.menageId}</p>
+                )}
               </div>
               
               <div className="space-y-6">
                 <div className="space-y-3">
-                  <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Contrôle en 2 étapes — deux noms requis en fin de rapport</p>
+                  <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Deux agents requis pour valider le rapport</p>
                   <div>
-                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent — étape 1 (1er passage / contrôle)</label>
+                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
                     <input 
                       disabled={isCleaningReadOnly} 
                       type="text" 
                       name="agentEtape1" 
                       className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Nom de l'agent" 
+                      placeholder="Nom de l'agent terrain" 
                       value={cleaningReport.agentEtape1} 
                       onChange={handleCleaningChange} 
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent — étape 2 (relecture / validation)</label>
+                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
                     <input 
                       disabled={isCleaningReadOnly} 
                       type="text" 
                       name="agentEtape2" 
                       className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Deuxième agent" 
+                      placeholder="Nom du contrôle qualité" 
                       value={cleaningReport.agentEtape2} 
                       onChange={handleCleaningChange} 
                     />
@@ -2338,7 +2370,7 @@ export default function App() {
                       )}
                       {cleaningReport.backupOnduleurFonctionne === 'NON' && (
                         <p className="text-[10px] text-amber-900 bg-amber-50/90 border border-amber-200/80 p-2.5 rounded-lg leading-snug">
-                          Détaillez l’onduleur dans le compte-rendu. Vous pouvez rester en <strong>« Effectué »</strong> si le ménage est fait : la case du planning s’affichera en <strong>orange</strong> pour attirer l’œil. Utilisez <strong>« Anomalie signalée »</strong> seulement si l’intervention n’a pas pu être menée correctement.
+                          Détaillez l’onduleur dans le compte-rendu. Vous pouvez rester en <strong>« Effectué »</strong> si le passage est fait : la case du planning s’affichera en <strong>orange</strong> pour attirer l’œil. Utilisez <strong>« Anomalie signalée »</strong> seulement si l’intervention n’a pas pu être menée correctement.
                         </p>
                       )}
                         </>
@@ -2445,7 +2477,7 @@ export default function App() {
 
                 {cleaningReport.status === 'REPORTÉ' && (
                   <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 p-3 rounded-xl leading-relaxed">
-                    Expliquez pourquoi le ménage est reporté (nouvelle date, accès, etc.) — 20 caractères minimum.
+                    Expliquez pourquoi le contrôle est reporté (nouvelle date, accès, etc.) — 20 caractères minimum.
                   </p>
                 )}
 
@@ -2540,7 +2572,7 @@ export default function App() {
                     </div>
                     {cleaningReport.status !== 'PRÉVU' && (!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim()) && (
                       <p className="text-[10px] text-center text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg p-2">
-                        Renseignez les <strong>deux noms d’agents</strong> (étape 1 et 2) pour activer l’enregistrement.
+                        Renseignez <strong>Agent terrain</strong> et <strong>Contrôle qualité</strong> pour activer l’enregistrement.
                       </p>
                     )}
                     {cleaningSubmitHint && (
@@ -3426,7 +3458,7 @@ export default function App() {
                 
                 if (!isAllowed) {
                   setAlertType('error');
-                  setAlertMessage("Vous n'êtes pas autorisé à gérer le ménage pour ce logement.");
+                  setAlertMessage("Vous n'êtes pas autorisé à gérer le contrôle logement pour ce bien.");
                   return;
                 }
 
@@ -3479,7 +3511,7 @@ export default function App() {
                   handleFirestoreError(e, OperationType.GET, 'cleaning_reports_open');
                   setAlertType('error');
                   setAlertMessage(
-                    'Impossible de charger le rapport ménage. Vérifiez la connexion ou réessayez.',
+                    'Impossible de charger le rapport de contrôle. Vérifiez la connexion ou réessayez.',
                   );
                 }
               }}
@@ -3899,7 +3931,7 @@ export default function App() {
               </div>
               <h3 className="text-xl font-black uppercase tracking-tight mb-2">Rapport existant</h3>
               <p className="text-sm text-gray-500 mb-8 leading-relaxed">
-                Un rapport de ménage a déjà été effectué pour <span className="font-bold text-gray-900">{pendingCleaningData.slug}</span> le <span className="font-bold text-gray-900">{pendingCleaningData.date}</span>. 
+                Un contrôle logement a déjà été enregistré pour <span className="font-bold text-gray-900">{pendingCleaningData.slug}</span> le <span className="font-bold text-gray-900">{pendingCleaningData.date}</span>. 
                 Souhaitez-vous le consulter ou le modifier ?
               </p>
               <div className="flex flex-col gap-3">
@@ -3970,7 +4002,7 @@ export default function App() {
               </div>
               <h3 className="text-xl font-black uppercase tracking-tight mb-2">Effacer le planning ?</h3>
               <p className="text-sm text-gray-500 mb-8 leading-relaxed">
-                Le ménage prévu pour <span className="font-bold text-gray-900">{cleaningReport.calendarSlug}</span> le <span className="font-bold text-gray-900">{cleaningReport.dateIntervention}</span> sera retiré du calendrier.
+                Le contrôle prévu pour <span className="font-bold text-gray-900">{cleaningReport.calendarSlug}</span> le <span className="font-bold text-gray-900">{cleaningReport.dateIntervention}</span> sera retiré du calendrier.
               </p>
               <div className="flex flex-col gap-3">
                 <button 

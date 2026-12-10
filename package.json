@@ -12,6 +12,7 @@
     "signature:process": "node scripts/process-signature.mjs",
     "deploy:functions-prospect-email": "firebase deploy --only functions:archive:onProspectCreatedSendEmail",
     "deploy:functions-receipt-whatsapp": "firebase deploy --only functions:archive:onReceiptCreatedSendWhatsApp",
+    "deploy:functions-cleaning-whatsapp": "firebase deploy --only functions:archive:onCleaningAnomalieSendWhatsApp",
     "deploy:functions-whatsapp-prospect-lookup": "firebase deploy --only functions:archive:whatsappProspectLookup",
     "deploy:functions-whatsapp-prospect-feed": "firebase deploy --only functions:archive:whatsappProspectFeed",
     "deploy:functions-whatsapp-media-proof": "firebase deploy --only functions:archive:whatsappMediaProofExtract",

@@ -10,7 +10,7 @@
 
 const { onSchedule } = require('firebase-functions/v2/scheduler');
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentUpdated, onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore } = require('firebase-admin/firestore');
@@ -21,6 +21,7 @@ const {
   sendProspectCreatedWhatsApp,
 } = require('./prospectNotifications');
 const { sendReceiptCreatedWhatsApp } = require('./receiptNotifications');
+const { sendCleaningAnomalieWhatsApp } = require('./cleaningNotifications');
 const { detectNewCheckIns, sendCheckInValidatedEmail } = require('./checkInNotifications');
 const { notifyTicketAssignee, notifyTicketComment } = require('./ticketNotifications');
 const { handleWhatsAppProspectLookup } = require('./whatsappProspectLookup');
@@ -490,6 +491,63 @@ exports.onReceiptCreatedSendWhatsApp = onDocumentCreated(
       });
     } catch (e) {
       logger.error('[receiptWhatsApp] envoi échoué', e.message || e, e.stack);
+    }
+  }
+);
+
+/**
+ * WhatsApp équipe quand un rapport contrôle logement passe en ANOMALIE
+ * (création directe ou transition PRÉVU/EFFECTUÉ/… → ANOMALIE).
+ */
+exports.onCleaningAnomalieSendWhatsApp = onDocumentWritten(
+  {
+    document: 'cleaning_reports/{reportId}',
+    database: DB_ID,
+    region: REGION,
+    secrets: [wahaApiKey],
+  },
+  async (event) => {
+    const reportId = event.params?.reportId;
+    const afterSnap = event.data?.after;
+    if (!afterSnap || !afterSnap.exists) {
+      return;
+    }
+    const data = afterSnap.data() || {};
+    const beforeStatus = event.data?.before?.exists
+      ? event.data.before.data()?.status
+      : undefined;
+
+    logger.info(
+      `[cleaningWhatsApp] écriture cleaning_reports/${reportId || '?'} status=${data.status || '—'}`
+    );
+
+    let wahaKey = '';
+    try {
+      wahaKey = wahaApiKey.value();
+    } catch (e) {
+      logger.error('[cleaningWhatsApp] lecture secret WAHA impossible', e.message || e);
+      return;
+    }
+    if (!wahaKey || !String(wahaKey).trim()) {
+      logger.warn('[cleaningWhatsApp] WAHA_API_KEY vide — WhatsApp non envoyé');
+      return;
+    }
+
+    try {
+      const result = await sendCleaningAnomalieWhatsApp({
+        reportId,
+        data,
+        beforeStatus,
+        wahaBaseUrl: WAHA_SEND_BASE_URL,
+        wahaApiKey: wahaKey,
+      });
+      logger.info(`[cleaningWhatsApp] terminé cleaning_reports/${reportId}`, {
+        ok: result.ok,
+        skipped: result.skipped || false,
+        reason: result.reason || null,
+      });
+    } catch (e) {
+      logger.error('[cleaningWhatsApp] envoi échoué', e.message || e, e.stack);
     }
   }
 );

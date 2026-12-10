@@ -26,6 +26,24 @@ function buildReceiptDeepLink(receiptId) {
   return `${APPLI_BASE_URL}/?view=form&id=${encodeURIComponent(id)}`;
 }
 
+/**
+ * Deep link contrôle logement / rapport ménage.
+ * Front : `view=cleaning` + menageId (+ slug/date) → overlay lecture seule.
+ * @param {{ menageId?: string, calendarSlug?: string, dateIntervention?: string }} opts
+ */
+function buildCleaningDeepLink(opts = {}) {
+  const menageId = String(opts.menageId || '').trim();
+  const slug = String(opts.calendarSlug || '').trim();
+  const date = String(opts.dateIntervention || '').trim();
+  if (!menageId) return APPLI_BASE_URL;
+  const params = new URLSearchParams();
+  params.set('view', 'cleaning');
+  params.set('menageId', menageId);
+  if (slug) params.set('slug', slug);
+  if (date) params.set('date', date);
+  return `${APPLI_BASE_URL}/?${params.toString()}`;
+}
+
 function digitsOnly(phone) {
   return String(phone || '').replace(/\D/g, '');
 }
@@ -87,4 +105,5 @@ module.exports = {
   TEAM_WHATSAPP_NOTIFY_PHONE,
   buildProspectDeepLink,
   buildReceiptDeepLink,
+  buildCleaningDeepLink,
 };

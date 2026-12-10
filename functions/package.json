@@ -10,10 +10,12 @@
     "lint": "echo \"No lint configured\"",
     "test:prospect-whatsapp": "node scripts/test-prospect-whatsapp.js",
     "test:receipt-whatsapp": "node scripts/test-receipt-whatsapp.js",
+    "test:cleaning-whatsapp": "node scripts/test-cleaning-whatsapp.js",
     "test:ticket-whatsapp": "node scripts/test-ticket-whatsapp.js",
     "test:ticket-comment-notify": "node scripts/test-ticket-comment-notify.js",
     "deploy:prospect-email": "cd .. && firebase deploy --only functions:archive:onProspectCreatedSendEmail",
     "deploy:receipt-whatsapp": "cd .. && firebase deploy --only functions:archive:onReceiptCreatedSendWhatsApp",
+    "deploy:cleaning-whatsapp": "cd .. && firebase deploy --only functions:archive:onCleaningAnomalieSendWhatsApp",
     "deploy:ticket-notify": "cd .. && firebase deploy --only functions:archive:onTicketCreatedNotify,functions:archive:onTicketReassignedNotify,functions:archive:onTicketCommentCreatedNotify"
   },
   "dependencies": {
