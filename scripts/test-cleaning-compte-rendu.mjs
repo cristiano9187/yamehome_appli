@@ -169,6 +169,36 @@ assert(
   'réception exclue même si admin'
 );
 
+const djaniSteveOpts = buildCleaningAgentOptions(
+  [
+    { email: 'djanitonag@yamehome.com', role: 'agent' },
+    { email: 'zebazesteve948@yamehome.com', role: 'agent' },
+    { email: 'zebaze.steve@yamehome.com', role: 'agent', linkedEmployeeId: 'emp-zebaze' },
+    { email: 'ops@yamehome.com', role: 'agent', linkedEmployeeId: 'emp1', canCreateTickets: true },
+  ],
+  new Map([
+    ['emp1', 'Alice Ops'],
+    ['emp-zebaze', 'Zebaze steve'],
+  ]),
+  () => false
+);
+assert(
+  djaniSteveOpts.some((o) => o.label === 'Djani Tonag'),
+  'djanitonag affiché comme Djani Tonag'
+);
+assert(
+  djaniSteveOpts.every((o) => o.label !== 'djanitonag'),
+  'pas de username collé djanitonag'
+);
+assert(
+  djaniSteveOpts.every((o) => o.email !== 'zebazesteve948@yamehome.com' && o.label !== 'zebazesteve948'),
+  'exclut zebazesteve948 (username + chiffres)'
+);
+assert(
+  djaniSteveOpts.some((o) => o.label === 'Zebaze steve'),
+  'conserve le vrai nom Zebaze steve'
+);
+
 assert(statusForCleaningSubmit('PRÉVU', 'planning') === 'PRÉVU', 'planning → PRÉVU');
 assert(statusForCleaningSubmit('PRÉVU', 'validate') === 'EFFECTUÉ', 'validate depuis PRÉVU → EFFECTUÉ');
 assert(statusForCleaningSubmit('ANOMALIE', 'validate') === 'ANOMALIE', 'validate garde ANOMALIE');
