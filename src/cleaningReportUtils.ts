@@ -185,11 +185,51 @@ export const defaultCleaningChecklist: Pick<
   backupBatterieBarres: null,
   nombreServiettes: null,
   serviettesPropresRangees: false,
-  checkEntreeSalon: false,
-  checkCuisine: false,
-  checkChambres: false,
-  checkSdb: false
+  checkEntreeSalon: '',
+  checkCuisine: '',
+  checkChambres: '',
+  checkSdb: ''
 };
+
+/** Guide fixe (1–2 phrases) au-dessus des zones — détail par pièce plus tard. */
+export const CLEANING_ZONES_GUIDE =
+  'Parcourez chaque pièce : propreté, odeurs, objets cassés ou manquants, linge et accès. Indiquez OK ou Pas OK — rien n’est pré-coché.';
+
+export const CLEANING_ZONE_FIELDS = [
+  ['checkEntreeSalon', 'Entrée & salon'],
+  ['checkCuisine', 'Cuisine'],
+  ['checkChambres', 'Chambres'],
+  ['checkSdb', 'Salle de bain'],
+] as const;
+
+export type CleaningZoneField = (typeof CLEANING_ZONE_FIELDS)[number][0];
+export type CleaningZoneValue = '' | 'OK' | 'PAS_OK';
+
+/** Migration douce depuis les anciens booléens / nouvelles valeurs. */
+export function normalizeZoneValue(raw: unknown): CleaningZoneValue {
+  if (raw === 'OK' || raw === 'PAS_OK') return raw;
+  if (raw === true || raw === 'true' || raw === 1 || raw === 'OUI') return 'OK';
+  if (raw === 'NON' || raw === 'PAS OK') return 'PAS_OK';
+  // false / absent / autre → non renseigné (ne pas pré-cocher Pas OK)
+  return '';
+}
+
+export function zonesAllAnswered(r: Pick<
+  CleaningReport,
+  'checkEntreeSalon' | 'checkCuisine' | 'checkChambres' | 'checkSdb'
+>): boolean {
+  return CLEANING_ZONE_FIELDS.every(([key]) => {
+    const v = r[key];
+    return v === 'OK' || v === 'PAS_OK';
+  });
+}
+
+export function zonesHasPasOk(r: Pick<
+  CleaningReport,
+  'checkEntreeSalon' | 'checkCuisine' | 'checkChambres' | 'checkSdb'
+>): boolean {
+  return CLEANING_ZONE_FIELDS.some(([key]) => r[key] === 'PAS_OK');
+}
 
 function asBool(v: unknown): boolean {
   return v === true || v === 'true' || v === 1;
@@ -255,10 +295,10 @@ export function normalizeCleaningReport(raw: Record<string, unknown>): CleaningR
       return Number.isNaN(num) ? null : Math.max(0, num);
     })(),
     serviettesPropresRangees: asBool(rest.serviettesPropresRangees),
-    checkEntreeSalon: asBool(rest.checkEntreeSalon),
-    checkCuisine: asBool(rest.checkCuisine),
-    checkChambres: asBool(rest.checkChambres),
-    checkSdb: asBool(rest.checkSdb),
+    checkEntreeSalon: normalizeZoneValue(rest.checkEntreeSalon),
+    checkCuisine: normalizeZoneValue(rest.checkCuisine),
+    checkChambres: normalizeZoneValue(rest.checkChambres),
+    checkSdb: normalizeZoneValue(rest.checkSdb),
     createdAt: String(rest.createdAt ?? new Date().toISOString())
   };
 }
@@ -317,8 +357,8 @@ export function validateCleaningReportForSubmit(r: CleaningReport): string | nul
     if (r.nombreServiettes == null || Number.isNaN(r.nombreServiettes) || r.nombreServiettes < 0) {
       return 'Indiquez le nombre de serviettes propres mises en place (entier ≥ 0).';
     }
-    if (!r.checkEntreeSalon || !r.checkCuisine || !r.checkChambres || !r.checkSdb) {
-      return 'Cochez toutes les zones vérifiées (entrée/salon, cuisine, chambres, salle de bain).';
+    if (!zonesAllAnswered(r)) {
+      return 'Indiquez OK ou Pas OK pour chaque zone (entrée/salon, cuisine, chambres, salle de bain).';
     }
     if (r.feedback.trim().length < 30) {
       return "Le compte-rendu doit faire au moins 30 caractères (décrivez l'état réel du logement).";
@@ -341,6 +381,7 @@ export function effectuéMériteAffichageAlerte(r: CleaningReport): boolean {
   if (r.eau === 'NON' || r.courant === 'NON' || r.internet === 'NON') return true;
   if (!isOnduleurNonConcerne(r.calendarSlug) && r.backupOnduleurFonctionne === 'NON') return true;
   if (!r.serviettesPropresRangees) return true;
+  if (zonesHasPasOk(r)) return true;
   if (!isOnduleurNonConcerne(r.calendarSlug) && r.backupBatterieBarres === 1) return true;
   return false;
 }

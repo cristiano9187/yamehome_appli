@@ -44,6 +44,8 @@ import {
   isCleaningStatusAnnulé,
   legacyDamagesDisplayNote,
   statusForCleaningSubmit,
+  CLEANING_ZONES_GUIDE,
+  CLEANING_ZONE_FIELDS,
 } from './cleaningReportUtils';
 import { syncReservationPublicCalendar, deleteAllReservationEventsForReceipt } from './utils/publicCalendar';
 import {
@@ -2563,26 +2565,29 @@ export default function App() {
                         <span className="text-xs font-bold text-gray-800">Serviettes propres et bien rangées</span>
                       </label>
                     </div>
-                    <div>
-                      <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-2">Vérification par zone</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {[
-                          ['checkEntreeSalon', 'Entrée & salon'] as const,
-                          ['checkCuisine', 'Cuisine'] as const,
-                          ['checkChambres', 'Chambres'] as const,
-                          ['checkSdb', 'Salle de bain'] as const
-                        ].map(([name, label]) => (
-                          <label key={name} className="flex items-center gap-2 p-2 rounded-lg border border-gray-100 bg-white">
-                            <input
-                              type="checkbox"
-                              name={name}
+                    <div className="space-y-3">
+                      <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Vérification par zone</p>
+                      <p className="text-xs text-gray-600 leading-relaxed bg-white border border-gray-100 rounded-xl p-3">
+                        {CLEANING_ZONES_GUIDE}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {CLEANING_ZONE_FIELDS.map(([name, label]) => (
+                          <div key={name}>
+                            <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">
+                              {label}
+                            </label>
+                            <select
                               disabled={isCleaningReadOnly}
-                              checked={Boolean((cleaningReport as unknown as Record<string, unknown>)[name])}
+                              name={name}
+                              className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50 appearance-none"
+                              value={cleaningReport[name]}
                               onChange={handleCleaningChange}
-                              className="h-4 w-4 rounded border-gray-300"
-                            />
-                            <span className="text-xs font-semibold text-gray-800">{label}</span>
-                          </label>
+                            >
+                              <option value="">— Choisir —</option>
+                              <option value="OK">OK</option>
+                              <option value="PAS_OK">Pas OK</option>
+                            </select>
+                          </div>
                         ))}
                       </div>
                     </div>
