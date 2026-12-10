@@ -15,7 +15,7 @@ service cloud.firestore {
     //         electricityCharge, packEco, packConfort, observations, signature, createdAt, authorUid
     //
     // Collection: cleaning_reports
-    // Fields: menageId, calendarSlug, dateIntervention, agentEtape1, agentEtape2, status, feedback, damages,
+    // Fields: menageId, calendarSlug, dateIntervention, agentEtape1, agentEtape2, status, feedback, hasDamage, damages (legacy),
     //         kWh, eau, courant, internet, backup onduleur, serviettes, checklists, etc. (ancien « agent » migré côté app)
     //
     // Collection: users

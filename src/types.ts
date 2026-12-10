@@ -97,7 +97,14 @@ export interface CleaningReport {
   agentEtape1: string;
   agentEtape2: string;
   status: 'EFFECTUÉ' | 'ANOMALIE' | 'REPORTÉ' | 'PRÉVU' | 'ANNULÉ';
+  /** Compte-rendu unique (texte libre) — remplace l’ancienne paire observations + casse. */
   feedback: string;
+  /**
+   * Flag optionnel : un dégât / casse est signalé (détail dans `feedback`).
+   * L’ancien champ texte `damages` reste lu en affichage pour les rapports historiques.
+   */
+  hasDamage: boolean;
+  /** @deprecated legacy — détail casse séparé ; préférer `hasDamage` + `feedback`. */
   damages: string;
   /** kWh restants (compteur prépayé) — obligatoire pour EFFECTUÉ / ANOMALIE */
   kwhCompteurPrepaye: number | null;

@@ -42,6 +42,7 @@ import {
   buildCleaningSlotsMap,
   cleaningSlotKey,
   isCleaningStatusAnnulé,
+  legacyDamagesDisplayNote,
 } from './cleaningReportUtils';
 import { syncReservationPublicCalendar, deleteAllReservationEventsForReceipt } from './utils/publicCalendar';
 import {
@@ -401,6 +402,7 @@ export default function App() {
     agentEtape2: '',
     status: 'PRÉVU', 
     feedback: '', 
+    hasDamage: false,
     damages: '', 
     ...defaultCleaningChecklist,
     createdAt: new Date().toISOString()
@@ -1568,6 +1570,7 @@ export default function App() {
                 agentEtape2: '',
                 status: 'PRÉVU',
                 feedback: '',
+                hasDamage: false,
                 damages: '',
                 ...defaultCleaningChecklist,
                 createdAt: new Date().toISOString()
@@ -2481,20 +2484,20 @@ export default function App() {
                   </p>
                 )}
 
-                <div>
+                <div className="space-y-3">
                   <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">
                     {cleaningReport.status === 'PRÉVU'
                       ? 'Notes (optionnel)'
-                      : 'Compte-rendu & observations'}
+                      : 'Compte-rendu'}
                   </label>
                   <textarea 
                     disabled={isCleaningReadOnly} 
                     name="feedback" 
-                    rows={4} 
+                    rows={5} 
                     className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
                     placeholder={
                       cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE'
-                        ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, remarques…"
+                        ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, dégâts éventuels…"
                         : cleaningReport.status === 'REPORTÉ'
                           ? "Motif du report (20 caractères min.)…"
                           : "Commentaire sur l’état général…"
@@ -2503,24 +2506,37 @@ export default function App() {
                     onChange={handleCleaningChange}
                   ></textarea>
                   {(cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE') && (
-                    <p className="text-[10px] text-gray-400 mt-1">Un simple « RAS » n’est plus accepté — soyez précis.</p>
+                    <p className="text-[10px] text-gray-400">Un simple « RAS » n’est plus accepté — soyez précis. Le détail d’un dégât va aussi dans ce texte.</p>
                   )}
+                  {cleaningReport.status !== 'PRÉVU' && cleaningReport.status !== 'ANNULÉ' && (
+                    <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 bg-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        name="hasDamage"
+                        disabled={isCleaningReadOnly}
+                        checked={Boolean(cleaningReport.hasDamage)}
+                        onChange={handleCleaningChange}
+                        className="mt-0.5 h-4 w-4 rounded border-gray-300"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold text-gray-900">Il y a un dégât / casse</span>
+                        <span className="block text-[10px] text-gray-500 mt-0.5 leading-snug">
+                          Optionnel. Si oui, décrivez-le dans le compte-rendu ci-dessus. Pour une alerte équipe WhatsApp, passez aussi le statut en « Anomalie signalée ».
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  {(() => {
+                    const legacyNote = legacyDamagesDisplayNote(cleaningReport);
+                    if (!legacyNote) return null;
+                    return (
+                      <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 p-3 rounded-xl leading-relaxed">
+                        <span className="block text-[10px] font-black uppercase tracking-widest text-amber-700 mb-1">Ancien signalement casse</span>
+                        {legacyNote}
+                      </p>
+                    );
+                  })()}
                 </div>
-                
-                {cleaningReport.status !== 'PRÉVU' && (
-                  <div>
-                    <label className="text-[10px] text-red-400 font-black uppercase tracking-widest mb-2 block">Casse / dommages</label>
-                    <textarea 
-                      disabled={isCleaningReadOnly} 
-                      name="damages" 
-                      rows={3} 
-                      className="w-full bg-white border border-red-100 rounded-xl p-3 text-sm outline-none focus:border-red-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Signaler une casse, une tache, un objet cassé… (laisser vide si rien)" 
-                      value={cleaningReport.damages} 
-                      onChange={handleCleaningChange}
-                    ></textarea>
-                  </div>
-                )}
                 
                 {isCleaningReadOnly ? (
                    <div className="flex flex-col gap-3 mt-8">
@@ -3501,6 +3517,7 @@ export default function App() {
                     agentEtape2: '',
                     status: 'PRÉVU',
                     feedback: '',
+                    hasDamage: false,
                     damages: '',
                     ...defaultCleaningChecklist,
                     createdAt: new Date().toISOString(),
@@ -3964,6 +3981,7 @@ export default function App() {
                         agentEtape2: '',
                         status: 'PRÉVU',
                         feedback: '',
+                        hasDamage: false,
                         damages: '',
                         ...defaultCleaningChecklist,
                         createdAt: new Date().toISOString()

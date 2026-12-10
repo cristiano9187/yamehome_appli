@@ -108,7 +108,25 @@ export function canonicalizeCleaningReportFields(r: CleaningReport): CleaningRep
     ...r,
     calendarSlug: String(r.calendarSlug ?? '').trim(),
     dateIntervention: di,
+    hasDamage: Boolean(r.hasDamage),
+    // Nouveau modèle : un seul compte-rendu. On n’écrit plus de récit dans `damages`.
+    damages: '',
   };
+}
+
+/** Ancien champ casse à afficher s’il n’est pas déjà repris dans le compte-rendu. */
+export function legacyDamagesDisplayNote(r: Pick<CleaningReport, 'feedback' | 'damages'>): string {
+  const d = String(r.damages || '').trim();
+  if (!d) return '';
+  const fb = String(r.feedback || '').trim();
+  if (fb && fb.includes(d)) return '';
+  return d;
+}
+
+function resolveHasDamage(raw: Record<string, unknown>, damages: string): boolean {
+  if (raw.hasDamage === true || raw.hasDamage === 'true' || raw.hasDamage === 1) return true;
+  if (raw.hasDamage === false || raw.hasDamage === 'false' || raw.hasDamage === 0) return false;
+  return damages.trim().length >= 2;
 }
 
 /**
@@ -210,6 +228,7 @@ export function normalizeCleaningReport(raw: Record<string, unknown>): CleaningR
     status: (rest.status as CleaningReport['status']) || 'PRÉVU',
     feedback: String(rest.feedback ?? ''),
     damages: String(rest.damages ?? ''),
+    hasDamage: resolveHasDamage(rest, String(rest.damages ?? '')),
     kwhCompteurPrepaye: (() => {
       if (k === '' || k == null) return null;
       if (typeof k === 'number' && !Number.isNaN(k)) return k;
@@ -248,7 +267,7 @@ export function validateCleaningReportForSubmit(r: CleaningReport): string | nul
   if (r.status === 'PRÉVU' || r.status === 'ANNULÉ') return null;
 
   if (!r.agentEtape1?.trim() || !r.agentEtape2?.trim()) {
-    return "Les noms des deux agents (étape 1 et étape 2) sont requis pour ce type de rapport.";
+    return 'Les noms Agent terrain et Contrôle qualité sont requis pour ce type de rapport.';
   }
 
   if (r.status === 'REPORTÉ') {
@@ -318,7 +337,7 @@ export function effectuéMériteAffichageAlerte(r: CleaningReport): boolean {
  */
 export function effectuéSignaleUnSouciTextuel(r: CleaningReport): boolean {
   if (r.status !== 'EFFECTUÉ') return false;
-  if ((r.damages || '').trim().length >= 2) return true;
+  if (r.hasDamage || (r.damages || '').trim().length >= 2) return true;
   let t = (r.feedback || '').trim();
   if (t.length < 4) return false;
   t = t
