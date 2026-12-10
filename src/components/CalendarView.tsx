@@ -1603,7 +1603,7 @@ export default function CalendarView({
                   <>
                     <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-white border-2 border-blue-500" /> Prévu</span>
                     <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-green-500" /> OK</span>
-                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#ec7f54]" /> Attention</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#ec7f54] ring-1 ring-[#a9432c]/35" /> Attention / anomalie</span>
                     <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" /> Reporté</span>
                   </>
                 )}

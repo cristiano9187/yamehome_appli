@@ -2,10 +2,90 @@
 
 :root {
   --yh-brand: #2B4B8C;
+  --yh-brand-deep: #1e3566;
   --yh-brand-soft: rgba(43, 75, 140, 0.12);
+  --yh-coral: #ec7f54;
+  --yh-coral-ink: #a9432c;
   --yh-bg: #F5F5F4;
   --yh-ink: #141414;
   --yh-scrim: rgba(20, 20, 20, 0.45);
+  --yh-font-display: 'Fraunces', 'Times New Roman', serif;
+  --yh-font-ui: 'Figtree', 'Segoe UI', sans-serif;
+}
+
+.yh-controle-scrim {
+  background:
+    radial-gradient(120% 80% at 10% -10%, rgba(43, 75, 140, 0.22), transparent 55%),
+    radial-gradient(90% 70% at 100% 0%, rgba(236, 127, 84, 0.14), transparent 50%),
+    linear-gradient(165deg, #d9dde6 0%, #ece8e2 42%, #e7e2da 100%);
+  font-family: var(--yh-font-ui);
+}
+
+.yh-controle-scrim::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  mix-blend-mode: soft-light;
+  z-index: 0;
+}
+
+.yh-controle-sheet {
+  position: relative;
+  z-index: 1;
+  font-family: var(--yh-font-ui);
+  color: var(--yh-ink);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(252, 250, 247, 0.98) 100%);
+  border: 1px solid rgba(43, 75, 140, 0.12);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.7) inset,
+    0 24px 48px rgba(30, 53, 102, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.yh-controle-display {
+  font-family: var(--yh-font-display);
+  font-optical-sizing: auto;
+  letter-spacing: -0.02em;
+}
+
+@keyframes yh-controle-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.yh-controle-rise {
+  animation: yh-controle-rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.yh-controle-rise-delay-1 {
+  animation-delay: 0.06s;
+}
+
+.yh-controle-rise-delay-2 {
+  animation-delay: 0.12s;
+}
+
+.yh-controle-rise-delay-3 {
+  animation-delay: 0.18s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yh-controle-rise,
+  .yh-controle-rise-delay-1,
+  .yh-controle-rise-delay-2,
+  .yh-controle-rise-delay-3 {
+    animation: none;
+  }
 }
 
 .yh-scrim {
