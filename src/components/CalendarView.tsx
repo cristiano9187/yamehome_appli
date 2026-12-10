@@ -225,7 +225,7 @@ interface CalendarViewProps {
   onDateChange: (date: Date) => void;
 }
 
-/** Suivi Ménage : anomalie ou effectué avec point(s) d’attention (orange signature) */
+/** Contrôle logement : anomalie ou effectué avec point(s) d’attention (orange signature) */
 const CLEANING_ISSUE_SURFACE = 'bg-[#ec7f54]/18 border-[#ec7f54] text-[#a9432c] shadow-md border-2';
 
 /** Rapport REPORTÉ — teinte indigo/bleu discret, distincte de l’orange anomalie */
@@ -1409,7 +1409,7 @@ export default function CalendarView({
               onClick={() => onViewModeChange('cleaning')}
               className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'cleaning' ? 'bg-white shadow-sm text-[#2B4B8C]' : 'text-gray-400'}`}
             >
-              Suivi Ménage
+              Contrôle logement
             </button>
             <button 
               type="button"
@@ -1434,7 +1434,7 @@ export default function CalendarView({
             onClick={() => onViewModeChange('cleaning')}
             className={`flex-1 px-2 py-2.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all touch-manipulation ${viewMode === 'cleaning' ? 'bg-white shadow-sm text-[#2B4B8C]' : 'text-gray-400'}`}
           >
-            Ménage
+            Contrôle
           </button>
           <button 
             type="button"
@@ -1526,7 +1526,7 @@ export default function CalendarView({
                   </p>
                   <p className="text-[10px] font-bold text-gray-500">
                     {viewMode === 'cleaning'
-                      ? `${mobileDayStats.cleaning} ménage · ${mobileDayStats.free} libre`
+                      ? `${mobileDayStats.cleaning} contrôle · ${mobileDayStats.free} libre`
                       : `${mobileDayStats.occupied} occupé${mobileDayStats.occupied > 1 ? 's' : ''} · ${mobileDayStats.blocked} bloqué${mobileDayStats.blocked > 1 ? 's' : ''} · ${mobileDayStats.free} libre${mobileDayStats.free > 1 ? 's' : ''}`}
                   </p>
                 </div>
@@ -1560,7 +1560,12 @@ export default function CalendarView({
                 </span>
                 <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-400" /> Bloqué</span>
                 {viewMode === 'cleaning' && (
-                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-teal-500" /> Ménage</span>
+                  <>
+                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-white border-2 border-blue-500" /> Prévu</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-green-500" /> OK</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#ec7f54]" /> Attention</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" /> Reporté</span>
+                  </>
                 )}
                 <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-gray-200" /> Libre</span>
               </div>
@@ -1822,7 +1827,7 @@ export default function CalendarView({
                         <p className="mt-2 text-[11px] font-semibold text-emerald-700">Disponible</p>
                       )}
                       {viewMode === 'cleaning' && !isCleaningDay && (
-                        <p className="mt-2 text-[11px] font-semibold text-gray-400">Pas de ménage prévu</p>
+                        <p className="mt-2 text-[11px] font-semibold text-gray-400">Pas de contrôle prévu</p>
                       )}
                     </button>
                   );
@@ -2053,7 +2058,7 @@ export default function CalendarView({
                             effectuéMériteAffichageAlerte(currentReport);
                           const cellTitle =
                             currentReport?.status === 'REPORTÉ'
-                              ? 'Ménage reporté — consulter le compte-rendu pour la suite'
+                              ? 'Contrôle reporté — consulter le compte-rendu pour la suite'
                               : showOrangeOnEffectué
                                 ? "Effectué : point(s) d'attention (mesures, serviettes, texte) — surlignage discret"
                                 : undefined;
