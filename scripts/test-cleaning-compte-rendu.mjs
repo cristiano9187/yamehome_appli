@@ -7,6 +7,7 @@ import {
   canonicalizeCleaningReportFields,
   legacyDamagesDisplayNote,
   effectuéSignaleUnSouciTextuel,
+  statusForCleaningSubmit,
 } from '../src/cleaningReportUtils';
 import { buildCleaningAgentOptions } from '../src/constants';
 
@@ -115,4 +116,10 @@ const emptyFallback = buildCleaningAgentOptions(
 );
 assert(emptyFallback.length === 0, 'aucun option si seulement gardiens → UI saisie libre');
 
-console.log('OK — compte-rendu unifié / hasDamage / legacy damages / sélecteurs agents');
+assert(statusForCleaningSubmit('PRÉVU', 'planning') === 'PRÉVU', 'planning → PRÉVU');
+assert(statusForCleaningSubmit('PRÉVU', 'validate') === 'EFFECTUÉ', 'validate depuis PRÉVU → EFFECTUÉ');
+assert(statusForCleaningSubmit('ANOMALIE', 'validate') === 'ANOMALIE', 'validate garde ANOMALIE');
+assert(statusForCleaningSubmit('REPORTÉ', 'validate') === 'REPORTÉ', 'validate garde REPORTÉ');
+assert(statusForCleaningSubmit('EFFECTUÉ', 'validate') === 'EFFECTUÉ', 'validate garde EFFECTUÉ');
+
+console.log('OK — compte-rendu unifié / hasDamage / legacy damages / sélecteurs agents / effectué auto');
