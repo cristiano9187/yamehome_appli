@@ -29,7 +29,8 @@ import {
   deleteDoc,
   waitForPendingWrites
 } from 'firebase/firestore';
-import { auth, db } from './firebase';
+import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { auth, db, storage } from './firebase';
 import { TARIFS, PAYMENT_METHODS, PAYMENT_METHODS_BASE, MOBILE_PAYMENT_METHOD_OPTIONS, HOSTS, getHostsForApartment, getRateForApartment, formatCurrency, SITES, SITE_MAPPING, isOnduleurNonConcerne, canSeeCostsMenu, canSeeObligationsRail, canUseKeybox, isKeyboxGuardOnly, canAccessCaisse, canSeeTickets, buildCleaningAgentOptions } from './constants';
 import { ReceiptData, ReceiptStaySegment, CleaningReport, Payment, UserProfile, AuthorizedEmail, BlockedDate, Prospect, ClientProfile, ClientProfileSeed, AgentProfile, Ticket, Employee } from './types';
 import {
@@ -42,11 +43,10 @@ import {
   buildCleaningSlotsMap,
   cleaningSlotKey,
   isCleaningStatusAnnulé,
-  legacyDamagesDisplayNote,
   statusForCleaningSubmit,
-  CLEANING_ZONES_GUIDE,
-  CLEANING_ZONE_FIELDS,
+  zonesHasPasOk,
 } from './cleaningReportUtils';
+import CleaningReportForm from './components/CleaningReportForm';
 import { syncReservationPublicCalendar, deleteAllReservationEventsForReceipt } from './utils/publicCalendar';
 import {
   getReceiptSegments,
@@ -412,6 +412,10 @@ export default function App() {
   });
   const [cleaningAuthEmails, setCleaningAuthEmails] = useState<AuthorizedEmail[]>([]);
   const [cleaningEmployees, setCleaningEmployees] = useState<Employee[]>([]);
+  /** Progressive disclosure : contrôles masqués en PRÉVU jusqu’à « Remplir le contrôle ». */
+  const [controleExpanded, setControleExpanded] = useState(false);
+  const [cleaningPhotoFile, setCleaningPhotoFile] = useState<File | null>(null);
+  const [cleaningPhotoPreview, setCleaningPhotoPreview] = useState<string | null>(null);
 
   const cleaningAgentOptions = useMemo(() => {
     const employeesById = new Map<string, string>();
@@ -420,6 +424,18 @@ export default function App() {
     }
     return buildCleaningAgentOptions(cleaningAuthEmails, employeesById, isMainAdminEmail);
   }, [cleaningAuthEmails, cleaningEmployees]);
+
+  const showCleaningControleFields =
+    controleExpanded ||
+    cleaningReport.status !== 'PRÉVU' ||
+    isCleaningReadOnly;
+
+  const showCleaningPhotoField =
+    cleaningReport.hasDamage ||
+    zonesHasPasOk(cleaningReport) ||
+    cleaningReport.status === 'ANOMALIE' ||
+    Boolean(cleaningReport.photoUrl) ||
+    Boolean(cleaningPhotoFile);
 
   // Chambres sans onduleur / anti-délestage (Gallaghers) : ne pas conserver d’ancienne saisie backup
   useEffect(() => {
@@ -430,6 +446,19 @@ export default function App() {
       return { ...prev, backupOnduleurFonctionne: '', backupBatterieBarres: null };
     });
   }, [isCleaningMode, isCleaningReadOnly, cleaningReport.calendarSlug]);
+
+  useEffect(() => {
+    if (!isCleaningMode) {
+      setControleExpanded(false);
+      setCleaningPhotoFile(null);
+      setCleaningPhotoPreview((prev) => {
+        if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+    if (cleaningReport.status !== 'PRÉVU') setControleExpanded(true);
+  }, [isCleaningMode, cleaningReport.status]);
 
   /** Liste agents contrôle logement = même pool que destinataires tickets. */
   useEffect(() => {
@@ -1080,12 +1109,40 @@ export default function App() {
       // Create a unique deterministic ID if not already present
       const reportId =
         clean.id || `CR-${clean.menageId}-${clean.calendarSlug}-${clean.dateIntervention}`;
+
+      let photoUrl = clean.photoUrl;
+      let photoStoragePath = clean.photoStoragePath;
+      if (cleaningPhotoFile && mode === 'validate') {
+        const safe = cleaningPhotoFile.name.replace(/[^\w.-]/g, '_').slice(0, 80) || 'photo.jpg';
+        const path = `cleaning_attachments/${reportId}/${Date.now()}_${safe}`;
+        const sref = ref(storage, path);
+        await uploadBytes(sref, cleaningPhotoFile, {
+          contentType: cleaningPhotoFile.type || 'image/jpeg',
+        });
+        photoUrl = await getDownloadURL(sref);
+        if (photoStoragePath) {
+          try {
+            await deleteObject(ref(storage, photoStoragePath));
+          } catch {
+            /* ignore old file */
+          }
+        }
+        photoStoragePath = path;
+      }
+
       const payload = stripUndefinedForFirestore({
         ...clean,
         id: reportId,
+        ...(photoUrl ? { photoUrl } : {}),
+        ...(photoStoragePath ? { photoStoragePath } : {}),
         createdAt: new Date().toISOString(),
       } as Record<string, unknown>);
       await setDoc(doc(db, 'cleaning_reports', reportId), payload);
+      setCleaningPhotoFile(null);
+      setCleaningPhotoPreview((prev) => {
+        if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
+        return null;
+      });
       try {
         const normalized = normalizeCleaningReport(payload as Record<string, unknown>);
         window.dispatchEvent(new CustomEvent(CLEANING_REPORT_SYNC_EVENT, { detail: normalized }));
@@ -2283,490 +2340,37 @@ export default function App() {
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-[100] bg-[#E4E3E0] text-[#141414] p-6 font-sans flex flex-col items-center overflow-y-auto"
           >
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              className="w-full max-w-md bg-white p-8 rounded-2xl border border-[#141414]/10 shadow-2xl my-auto"
+              className="w-full max-w-md my-auto"
             >
-              <div className="flex items-center gap-2 mb-6">
-                <ClipboardCheck className="text-blue-600" size={24} />
-                <h1 className="text-2xl font-black italic tracking-tighter uppercase">Contrôle logement</h1>
-              </div>
-              
-              <div className="bg-gray-50 p-4 rounded-xl mb-6 border border-gray-100">
-                <p className="text-[10px] text-gray-400 uppercase font-black tracking-widest mb-1">Détails du passage</p>
-                <p className="text-sm font-bold">{cleaningReport.calendarSlug || 'N/A'} — {cleaningReport.dateIntervention}</p>
-                {cleaningReport.menageId && cleaningReport.menageId !== 'MANUAL' && (
-                  <p className="text-[11px] text-gray-500 mt-1">Lié au reçu {cleaningReport.menageId}</p>
-                )}
-              </div>
-              
-              <div className="space-y-6">
-                <div className="space-y-3">
-                  <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Deux agents requis pour valider le rapport</p>
-                  {cleaningAgentOptions.length > 0 ? (
-                    <>
-                      <div>
-                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
-                        <select
-                          disabled={isCleaningReadOnly}
-                          name="agentEtape1"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none"
-                          value={cleaningReport.agentEtape1}
-                          onChange={handleCleaningChange}
-                        >
-                          <option value="">— Choisir —</option>
-                          {cleaningReport.agentEtape1 &&
-                            !cleaningAgentOptions.some((o) => o.label === cleaningReport.agentEtape1) && (
-                              <option value={cleaningReport.agentEtape1}>
-                                {cleaningReport.agentEtape1} (historique)
-                              </option>
-                            )}
-                          {cleaningAgentOptions.map((o) => (
-                            <option key={`t-${o.email}`} value={o.label}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
-                        <select
-                          disabled={isCleaningReadOnly}
-                          name="agentEtape2"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none"
-                          value={cleaningReport.agentEtape2}
-                          onChange={handleCleaningChange}
-                        >
-                          <option value="">— Choisir —</option>
-                          {cleaningReport.agentEtape2 &&
-                            !cleaningAgentOptions.some((o) => o.label === cleaningReport.agentEtape2) && (
-                              <option value={cleaningReport.agentEtape2}>
-                                {cleaningReport.agentEtape2} (historique)
-                              </option>
-                            )}
-                          {cleaningAgentOptions.map((o) => (
-                            <option key={`q-${o.email}`} value={o.label}>
-                              {o.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2">
-                        Liste équipe indisponible — saisie libre temporaire.
-                      </p>
-                      <div>
-                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
-                        <input
-                          disabled={isCleaningReadOnly}
-                          type="text"
-                          name="agentEtape1"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50"
-                          placeholder="Nom de l'agent terrain"
-                          value={cleaningReport.agentEtape1}
-                          onChange={handleCleaningChange}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
-                        <input
-                          disabled={isCleaningReadOnly}
-                          type="text"
-                          name="agentEtape2"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50"
-                          placeholder="Nom du contrôle qualité"
-                          value={cleaningReport.agentEtape2}
-                          onChange={handleCleaningChange}
-                        />
-                      </div>
-                    </>
-                  )}
-                </div>
-                
-                <div>
-                  <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Statut de l'Intervention</label>
-                  <select 
-                    disabled={isCleaningReadOnly} 
-                    name="status" 
-                    className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none" 
-                    value={cleaningReport.status} 
-                    onChange={handleCleaningChange}
-                  >
-                    <option value="PRÉVU">📅 PRÉVU / PROGRAMMÉ</option>
-                    {cleaningReport.status === 'EFFECTUÉ' && (
-                      <option value="EFFECTUÉ">✅ Passage terminé (actuel)</option>
-                    )}
-                    <option value="ANOMALIE">⚠️ ANOMALIE SIGNALÉE</option>
-                    <option value="REPORTÉ">⏳ REPORTÉ</option>
-                  </select>
-                  {cleaningReport.status === 'PRÉVU' && (
-                    <p className="text-[10px] text-gray-500 mt-1.5 leading-snug">
-                      « Valider le rapport » enregistre un <strong>passage terminé</strong> automatiquement. Choisissez Anomalie ou Reporté seulement si besoin.
-                    </p>
-                  )}
-                  {cleaningReport.status === 'EFFECTUÉ' && (
-                    <p className="text-[10px] text-gray-500 mt-1.5 leading-snug">
-                      Déjà en passage terminé — « Valider » conserve ce statut, ou passez en Anomalie / Reporté.
-                    </p>
-                  )}
-                </div>
-
-                {(cleaningReport.status === 'PRÉVU' ||
-                  cleaningReport.status === 'EFFECTUÉ' ||
-                  cleaningReport.status === 'ANOMALIE') && (
-                  <div className="space-y-4 p-4 rounded-xl border border-gray-200 bg-gray-50/90">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">Contrôles obligatoires</p>
-                    <div>
-                      <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">kWh restants (compteur prépayé)</label>
-                      <input
-                        disabled={isCleaningReadOnly}
-                        type="number"
-                        name="kwhCompteurPrepaye"
-                        min={0}
-                        step="0.1"
-                        inputMode="decimal"
-                        className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50"
-                        placeholder="ex. 42"
-                        value={cleaningReport.kwhCompteurPrepaye ?? ''}
-                        onChange={handleCleaningChange}
-                      />
-                    </div>
-
-                    <div
-                      className={`pt-3 border-t border-gray-200/90 space-y-3 rounded-xl p-3 -mx-1 ${
-                        isOnduleurNonConcerne(cleaningReport.calendarSlug)
-                          ? 'bg-gray-100/90 border border-gray-200/80 opacity-90 pointer-events-none'
-                          : ''
-                      }`}
-                    >
-                      <p className="text-[10px] text-amber-800 font-black uppercase tracking-widest">Anti-délestage / onduleur (backup)</p>
-                      {isOnduleurNonConcerne(cleaningReport.calendarSlug) ? (
-                        <div className="space-y-1.5">
-                          <p className="text-xs text-gray-600 leading-relaxed">
-                            <span className="font-bold text-gray-800">Non concerné</span> sur cette unité Gallaghers City : pas de dispositif anti-délestage / onduleur à ce jour. Aucune saisie requise ici.
-                          </p>
-                          <p className="text-[10px] text-gray-500">Les autres logements (dont les chambres Matera YameHome Odza) indiquent si le backup fonctionne et le niveau des batteries.</p>
-                        </div>
-                      ) : (
-                        <>
-                      <div>
-                        <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">L’onduleur (backup) fonctionne-t-il ?</label>
-                        <p className="text-[9px] text-gray-400 mb-1.5">Vérifiez l’appareil : voyants, bips anormaux, passage sur batterie.</p>
-                        <select
-                          disabled={isCleaningReadOnly}
-                          name="backupOnduleurFonctionne"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-amber-500 disabled:bg-gray-50"
-                          value={cleaningReport.backupOnduleurFonctionne}
-                          onChange={handleCleaningChange}
-                        >
-                          <option value="">— Choisir —</option>
-                          <option value="OUI">Oui</option>
-                          <option value="NON">Non / défaut / alarme</option>
-                        </select>
-                      </div>
-                      {cleaningReport.backupOnduleurFonctionne === 'OUI' && (
-                        <div>
-                          <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">Niveau de batterie (barres sur l’écran de l’onduleur)</label>
-                          <select
-                            disabled={isCleaningReadOnly}
-                            name="backupBatterieBarres"
-                            className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-amber-500 disabled:bg-gray-50"
-                            value={cleaningReport.backupBatterieBarres ?? ''}
-                            onChange={handleCleaningChange}
-                          >
-                            <option value="">— Choisir 1, 2 ou 3 barres —</option>
-                            <option value="1">1 barre — presque vide, à recharger vite</option>
-                            <option value="2">2 barres — à mi-parcours</option>
-                            <option value="3">3 barres — bon niveau / plein</option>
-                          </select>
-                        </div>
-                      )}
-                      {cleaningReport.backupOnduleurFonctionne === 'NON' && (
-                        <p className="text-[10px] text-amber-900 bg-amber-50/90 border border-amber-200/80 p-2.5 rounded-lg leading-snug">
-                          Détaillez l’onduleur dans le compte-rendu. Vous pouvez <strong>valider le rapport</strong> (passage terminé) si le passage est fait : la case du planning s’affichera en <strong>orange</strong> pour attirer l’œil. Utilisez <strong>« Anomalie signalée »</strong> seulement si l’intervention n’a pas pu être menée correctement.
-                        </p>
-                      )}
-                        </>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">Eau</label>
-                        <select
-                          disabled={isCleaningReadOnly}
-                          name="eau"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50"
-                          value={cleaningReport.eau}
-                          onChange={handleCleaningChange}
-                        >
-                          <option value="">— Choisir —</option>
-                          <option value="OUI">Oui</option>
-                          <option value="NON">Non</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">Courant</label>
-                        <select
-                          disabled={isCleaningReadOnly}
-                          name="courant"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50"
-                          value={cleaningReport.courant}
-                          onChange={handleCleaningChange}
-                        >
-                          <option value="">— Choisir —</option>
-                          <option value="OUI">Oui</option>
-                          <option value="NON">Non</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">Internet</label>
-                        <select
-                          disabled={isCleaningReadOnly}
-                          name="internet"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50"
-                          value={cleaningReport.internet}
-                          onChange={handleCleaningChange}
-                        >
-                          <option value="">— Choisir —</option>
-                          <option value="OUI">Oui</option>
-                          <option value="NON">Non</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                      <div>
-                        <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">Nombre de serviettes (propres, en place)</label>
-                        <input
-                          disabled={isCleaningReadOnly}
-                          type="number"
-                          name="nombreServiettes"
-                          min={0}
-                          step={1}
-                          inputMode="numeric"
-                          className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50"
-                          placeholder="ex. 6"
-                          value={cleaningReport.nombreServiettes ?? ''}
-                          onChange={handleCleaningChange}
-                        />
-                      </div>
-                      <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 bg-white cursor-pointer">
-                        <input
-                          type="checkbox"
-                          name="serviettesPropresRangees"
-                          disabled={isCleaningReadOnly}
-                          checked={cleaningReport.serviettesPropresRangees}
-                          onChange={handleCleaningChange}
-                          className="h-4 w-4 rounded border-gray-300"
-                        />
-                        <span className="text-xs font-bold text-gray-800">Serviettes propres et bien rangées</span>
-                      </label>
-                    </div>
-                    <div className="space-y-3">
-                      <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Vérification par zone</p>
-                      <p className="text-xs text-gray-600 leading-relaxed bg-white border border-gray-100 rounded-xl p-3">
-                        {CLEANING_ZONES_GUIDE}
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {CLEANING_ZONE_FIELDS.map(([name, label]) => (
-                          <div key={name}>
-                            <label className="text-[10px] text-gray-500 font-black uppercase tracking-widest mb-1 block">
-                              {label}
-                            </label>
-                            <select
-                              disabled={isCleaningReadOnly}
-                              name={name}
-                              className="w-full bg-white border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-50 appearance-none"
-                              value={cleaningReport[name]}
-                              onChange={handleCleaningChange}
-                            >
-                              <option value="">— Choisir —</option>
-                              <option value="OK">OK</option>
-                              <option value="PAS_OK">Pas OK</option>
-                            </select>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {cleaningReport.status === 'REPORTÉ' && (
-                  <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 p-3 rounded-xl leading-relaxed">
-                    Expliquez pourquoi le contrôle est reporté (nouvelle date, accès, etc.) — 20 caractères minimum.
-                  </p>
-                )}
-
-                <div className="space-y-3">
-                  <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">
-                    {cleaningReport.status === 'PRÉVU'
-                      ? 'Notes (optionnel)'
-                      : 'Compte-rendu'}
-                  </label>
-                  <textarea 
-                    disabled={isCleaningReadOnly} 
-                    name="feedback" 
-                    rows={5} 
-                    className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                    placeholder={
-                      cleaningReport.status === 'REPORTÉ'
-                        ? "Motif du report (20 caractères min.)…"
-                        : cleaningReport.status === 'PRÉVU' ||
-                            cleaningReport.status === 'EFFECTUÉ' ||
-                            cleaningReport.status === 'ANOMALIE'
-                          ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, dégâts éventuels…"
-                          : "Commentaire sur l’état général…"
-                    } 
-                    value={cleaningReport.feedback} 
-                    onChange={handleCleaningChange}
-                  ></textarea>
-                  {(cleaningReport.status === 'PRÉVU' ||
-                    cleaningReport.status === 'EFFECTUÉ' ||
-                    cleaningReport.status === 'ANOMALIE') && (
-                    <p className="text-[10px] text-gray-400">Un simple « RAS » n’est plus accepté — soyez précis. Le détail d’un dégât va aussi dans ce texte.</p>
-                  )}
-                  {cleaningReport.status !== 'ANNULÉ' && cleaningReport.status !== 'REPORTÉ' && (
-                    <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 bg-white cursor-pointer">
-                      <input
-                        type="checkbox"
-                        name="hasDamage"
-                        disabled={isCleaningReadOnly}
-                        checked={Boolean(cleaningReport.hasDamage)}
-                        onChange={handleCleaningChange}
-                        className="mt-0.5 h-4 w-4 rounded border-gray-300"
-                      />
-                      <span className="min-w-0">
-                        <span className="block text-xs font-bold text-gray-900">Il y a un dégât / casse</span>
-                        <span className="block text-[10px] text-gray-500 mt-0.5 leading-snug">
-                          Optionnel. Si oui, décrivez-le dans le compte-rendu ci-dessus. Pour une alerte équipe WhatsApp, passez aussi le statut en « Anomalie signalée ».
-                        </span>
-                      </span>
-                    </label>
-                  )}
-                  {(() => {
-                    const legacyNote = legacyDamagesDisplayNote(cleaningReport);
-                    if (!legacyNote) return null;
-                    return (
-                      <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 p-3 rounded-xl leading-relaxed">
-                        <span className="block text-[10px] font-black uppercase tracking-widest text-amber-700 mb-1">Ancien signalement casse</span>
-                        {legacyNote}
-                      </p>
-                    );
-                  })()}
-                </div>
-                
-                {isCleaningReadOnly ? (
-                   <div className="flex flex-col gap-3 mt-8">
-                     <button 
-                      onClick={() => setIsCleaningReadOnly(false)} 
-                      className="w-full bg-orange-600 hover:bg-orange-700 text-white font-black py-4 rounded-xl uppercase text-xs tracking-widest transition-all shadow-lg shadow-orange-600/20"
-                     >
-                       Modifier le Rapport
-                     </button>
-                     {cleaningReport.id && (
-                       <button 
-                        onClick={() => setShowDeleteCleaningConfirm(true)} 
-                        className="w-full bg-red-50 text-red-600 hover:bg-red-100 font-black py-4 rounded-xl uppercase text-xs tracking-widest transition-all"
-                       >
-                         Effacer le planning
-                       </button>
-                     )}
-                     <button 
-                      onClick={() => {
-                        setIsCleaningMode(false);
-                        setView('calendar');
-                      }} 
-                      className="w-full text-gray-400 hover:text-gray-600 text-center text-[10px] uppercase font-black tracking-widest"
-                     >
-                       Retour au planning
-                     </button>
-                   </div>
-                ) : (
-                  <div className="flex flex-col gap-3 mt-8">
-                    {cleaningReport.status === 'PRÉVU' ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => { void submitCleaningReport('validate'); }}
-                          disabled={
-                            isSaving ||
-                            !cleaningReport.agentEtape1?.trim() ||
-                            !cleaningReport.agentEtape2?.trim()
-                          }
-                          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg shadow-blue-600/20 uppercase text-xs tracking-widest transition-all disabled:opacity-50"
-                        >
-                          {isSaving ? 'ENVOI...' : 'Valider le rapport'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { void submitCleaningReport('planning'); }}
-                          disabled={isSaving}
-                          className="w-full bg-gray-700 hover:bg-gray-800 text-white font-black py-3.5 rounded-xl uppercase text-[10px] tracking-widest transition-all disabled:opacity-50"
-                        >
-                          {isSaving ? 'ENVOI...' : 'Confirmer planification seulement'}
-                        </button>
-                        <button 
-                          type="button"
-                          onClick={() => {
-                            setIsCleaningMode(false);
-                            setView('calendar');
-                          }} 
-                          className="w-full bg-gray-100 hover:bg-gray-200 text-gray-600 font-black py-3.5 rounded-xl text-xs uppercase tracking-widest transition-all"
-                        >
-                          Annuler
-                        </button>
-                      </>
-                    ) : (
-                      <div className="flex gap-4">
-                        <button 
-                          type="button"
-                          onClick={() => {
-                            setIsCleaningMode(false);
-                            setView('calendar');
-                          }} 
-                          className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-600 font-black py-4 rounded-xl text-xs uppercase tracking-widest transition-all"
-                        >
-                          Annuler
-                        </button>
-                        <button 
-                          type="button"
-                          onClick={() => { void submitCleaningReport('validate'); }} 
-                          disabled={
-                            isSaving ||
-                            (!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim())
-                          } 
-                          className="flex-[2] bg-blue-600 hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg shadow-blue-600/20 uppercase text-xs tracking-widest transition-all disabled:opacity-50"
-                        >
-                          {isSaving ? 'ENVOI...' : 'Valider le rapport'}
-                        </button>
-                      </div>
-                    )}
-                    {(!cleaningReport.agentEtape1?.trim() || !cleaningReport.agentEtape2?.trim()) &&
-                      cleaningReport.status !== 'ANNULÉ' && (
-                      <p className="text-[10px] text-center text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg p-2">
-                        Renseignez <strong>Agent terrain</strong> et <strong>Contrôle qualité</strong> pour valider le rapport
-                        {cleaningReport.status === 'PRÉVU' ? ' (la planification seule ne les exige pas)' : ''}.
-                      </p>
-                    )}
-                    {cleaningSubmitHint && (
-                      <p className="text-xs text-center text-red-600 font-semibold leading-snug px-1">
-                        {cleaningSubmitHint}
-                      </p>
-                    )}
-                    {cleaningReport.id && (
-                      <button 
-                        onClick={() => setShowDeleteCleaningConfirm(true)} 
-                        className="w-full bg-red-50 text-red-600 hover:bg-red-100 font-black py-4 rounded-xl uppercase text-xs tracking-widest transition-all"
-                      >
-                        Effacer le planning
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
+              <CleaningReportForm
+                cleaningReport={cleaningReport}
+                isCleaningReadOnly={isCleaningReadOnly}
+                isSaving={isSaving}
+                cleaningSubmitHint={cleaningSubmitHint}
+                cleaningAgentOptions={cleaningAgentOptions}
+                showControleFields={showCleaningControleFields}
+                showPhotoField={showCleaningPhotoField}
+                photoPreview={cleaningPhotoPreview}
+                onExpandControle={() => setControleExpanded(true)}
+                onChange={handleCleaningChange}
+                onSubmit={(mode) => { void submitCleaningReport(mode); }}
+                onPickPhoto={(file) => {
+                  setCleaningPhotoFile(file);
+                  setCleaningPhotoPreview((prev) => {
+                    if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
+                    return file ? URL.createObjectURL(file) : null;
+                  });
+                }}
+                onEdit={() => setIsCleaningReadOnly(false)}
+                onClose={() => {
+                  setIsCleaningMode(false);
+                  setView('calendar');
+                }}
+                onDeletePlanning={() => setShowDeleteCleaningConfirm(true)}
+              />
             </motion.div>
           </motion.div>
         )}

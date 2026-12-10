@@ -130,6 +130,9 @@ export interface CleaningReport {
   checkCuisine: '' | 'OK' | 'PAS_OK';
   checkChambres: '' | 'OK' | 'PAS_OK';
   checkSdb: '' | 'OK' | 'PAS_OK';
+  /** Photo optionnelle (dégât / zone Pas OK / anomalie). */
+  photoUrl?: string;
+  photoStoragePath?: string;
   createdAt: string;
 }
 

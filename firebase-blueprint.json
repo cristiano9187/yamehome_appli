@@ -79,6 +79,8 @@
         "checkCuisine": { "type": "string", "description": "OK | PAS_OK | empty (legacy bool migrated)." },
         "checkChambres": { "type": "string", "description": "OK | PAS_OK | empty (legacy bool migrated)." },
         "checkSdb": { "type": "string", "description": "OK | PAS_OK | empty (legacy bool migrated)." },
+        "photoUrl": { "type": "string" },
+        "photoStoragePath": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["menageId", "calendarSlug", "dateIntervention", "agentEtape1", "agentEtape2", "status"]
