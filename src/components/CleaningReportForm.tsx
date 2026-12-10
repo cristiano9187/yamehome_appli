@@ -1,5 +1,6 @@
-import React from 'react';
-import { ClipboardCheck, Camera } from 'lucide-react';
+import React, { useId, useRef } from 'react';
+import { motion } from 'motion/react';
+import { Camera, ClipboardCheck, ImagePlus, Sparkles } from 'lucide-react';
 import type { CleaningReport } from '../types';
 import { isOnduleurNonConcerne } from '../constants';
 import {
@@ -32,32 +33,39 @@ type Props = {
 };
 
 const fieldClass =
-  'w-full bg-white border border-stone-200 rounded-2xl px-3.5 py-3 text-sm text-stone-900 outline-none focus:border-[#2B4B8C] focus:ring-2 focus:ring-[#2B4B8C]/15 disabled:bg-stone-50 disabled:text-stone-500 appearance-none transition-shadow';
+  'w-full bg-white/90 border border-[#2B4B8C]/15 rounded-xl px-3.5 py-3 text-[15px] text-[#141414] outline-none focus:border-[#2B4B8C] focus:ring-2 focus:ring-[#2B4B8C]/18 disabled:bg-[#f3f1ed] disabled:text-stone-500 appearance-none transition-[box-shadow,border-color]';
 
-const labelClass = 'text-[11px] font-semibold text-stone-500 mb-1.5 block';
+const labelClass =
+  'text-[11px] font-semibold tracking-wide text-[#2B4B8C]/75 mb-1.5 block';
 
 function Section({
   step,
   title,
   hint,
   children,
+  className = '',
 }: {
   step?: string;
   title: string;
   hint?: string;
   children: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <section className="rounded-2xl border border-stone-200/90 bg-white p-4 space-y-3.5 shadow-[0_1px_0_rgba(20,20,20,0.03)]">
-      <header className="flex items-baseline gap-2">
+    <section className={`space-y-3.5 ${className}`}>
+      <header className="flex items-end gap-3 border-b border-[#2B4B8C]/10 pb-2">
         {step && (
-          <span className="text-[10px] font-black tracking-widest text-[#2B4B8C]/70 tabular-nums">
+          <span className="yh-controle-display text-2xl leading-none text-[#2B4B8C]/35 tabular-nums">
             {step}
           </span>
         )}
-        <div className="min-w-0">
-          <h2 className="text-sm font-black tracking-tight text-stone-900">{title}</h2>
-          {hint && <p className="text-[11px] text-stone-500 mt-0.5 leading-snug">{hint}</p>}
+        <div className="min-w-0 pb-0.5">
+          <h2 className="yh-controle-display text-[1.15rem] font-semibold text-[#1e3566] leading-tight">
+            {title}
+          </h2>
+          {hint && (
+            <p className="text-[12px] text-stone-500 mt-0.5 leading-snug">{hint}</p>
+          )}
         </div>
       </header>
       {children}
@@ -80,10 +88,10 @@ function FluidToggle({
 }) {
   return (
     <div>
-      <p className="text-[10px] font-bold uppercase tracking-wide text-stone-500 mb-1.5 text-center">
+      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500 mb-1.5 text-center">
         {label}
       </p>
-      <div className="grid grid-cols-2 gap-1">
+      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#2B4B8C]/[0.06]">
         {(['OUI', 'NON'] as const).map((opt) => {
           const active = value === opt;
           return (
@@ -96,12 +104,12 @@ function FluidToggle({
                   target: { name, value: opt },
                 } as React.ChangeEvent<HTMLSelectElement>)
               }
-              className={`min-h-10 rounded-xl text-[11px] font-bold border transition-colors disabled:opacity-50 ${
+              className={`min-h-10 rounded-[0.65rem] text-[11px] font-bold transition-all disabled:opacity-50 ${
                 active
                   ? opt === 'OUI'
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-[#ec7f54] text-white border-[#ec7f54]'
-                  : 'bg-stone-50 text-stone-600 border-stone-200 hover:bg-white'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-[var(--yh-coral)] text-white shadow-sm'
+                  : 'text-stone-600 hover:bg-white/70'
               }`}
             >
               {opt === 'OUI' ? 'Oui' : 'Non'}
@@ -132,17 +140,17 @@ function ZoneToggle({
     } as React.ChangeEvent<HTMLSelectElement>);
 
   return (
-    <div className="rounded-2xl border border-stone-200 bg-stone-50/60 p-3 space-y-2">
-      <p className="text-[11px] font-bold text-stone-800">{label}</p>
-      <div className="grid grid-cols-2 gap-1.5">
+    <div className="space-y-2">
+      <p className="text-[12px] font-semibold text-[#1e3566]">{label}</p>
+      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#2B4B8C]/[0.05] border border-[#2B4B8C]/08">
         <button
           type="button"
           disabled={disabled}
           onClick={() => set('OK')}
-          className={`min-h-11 rounded-xl text-xs font-black uppercase tracking-wide border transition-colors disabled:opacity-50 ${
+          className={`min-h-12 rounded-xl text-xs font-extrabold uppercase tracking-wide transition-all disabled:opacity-50 ${
             value === 'OK'
-              ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-              : 'bg-white text-stone-600 border-stone-200 hover:border-emerald-300'
+              ? 'bg-emerald-600 text-white'
+              : 'text-stone-600 hover:bg-white/80'
           }`}
         >
           OK
@@ -151,10 +159,10 @@ function ZoneToggle({
           type="button"
           disabled={disabled}
           onClick={() => set('PAS_OK')}
-          className={`min-h-11 rounded-xl text-xs font-black uppercase tracking-wide border transition-colors disabled:opacity-50 ${
+          className={`min-h-12 rounded-xl text-xs font-extrabold uppercase tracking-wide transition-all disabled:opacity-50 ${
             value === 'PAS_OK'
-              ? 'bg-[#ec7f54] text-white border-[#ec7f54] shadow-sm'
-              : 'bg-white text-stone-600 border-stone-200 hover:border-[#ec7f54]/60'
+              ? 'bg-[var(--yh-coral)] text-white'
+              : 'text-stone-600 hover:bg-white/80'
           }`}
         >
           Pas OK
@@ -166,7 +174,7 @@ function ZoneToggle({
 
 function statusChip(status: CleaningReport['status']) {
   if (status === 'ANOMALIE') {
-    return 'bg-[#ec7f54]/15 text-[#a9432c] border-[#ec7f54]/50';
+    return 'bg-[var(--yh-coral)]/15 text-[var(--yh-coral-ink)] border-[var(--yh-coral)]/45';
   }
   if (status === 'EFFECTUÉ') {
     return 'bg-emerald-50 text-emerald-800 border-emerald-200';
@@ -174,7 +182,7 @@ function statusChip(status: CleaningReport['status']) {
   if (status === 'REPORTÉ') {
     return 'bg-indigo-50 text-indigo-900 border-indigo-200';
   }
-  return 'bg-blue-50 text-[#2B4B8C] border-blue-200';
+  return 'bg-[#2B4B8C]/10 text-[#1e3566] border-[#2B4B8C]/20';
 }
 
 function statusLabel(status: CleaningReport['status']) {
@@ -183,6 +191,89 @@ function statusLabel(status: CleaningReport['status']) {
   if (status === 'ANOMALIE') return 'Anomalie';
   if (status === 'REPORTÉ') return 'Reporté';
   return status;
+}
+
+function PhotoPicker({
+  disabled,
+  displayPhoto,
+  onPickPhoto,
+}: {
+  disabled: boolean;
+  displayPhoto: string | null;
+  onPickPhoto: (file: File | null) => void;
+}) {
+  const cameraId = useId();
+  const galleryId = useId();
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
+
+  const handleFile = (file: File | null) => {
+    onPickPhoto(file);
+  };
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-dashed border-[#2B4B8C]/25 bg-[#2B4B8C]/[0.03] p-3.5">
+      <div className="flex items-center gap-2">
+        <Camera size={15} className="text-[#2B4B8C]" />
+        <p className="text-[12px] font-semibold text-[#1e3566]">Photo (optionnel)</p>
+      </div>
+      <p className="text-[11px] text-stone-500 leading-snug">
+        Prenez une photo maintenant, ou choisissez une image déjà sur l’appareil.
+      </p>
+      {!disabled && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input
+            ref={cameraRef}
+            id={cameraId}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="sr-only"
+            onChange={(e) => {
+              handleFile(e.target.files?.[0] || null);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={galleryRef}
+            id={galleryId}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={(e) => {
+              handleFile(e.target.files?.[0] || null);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            onClick={() => cameraRef.current?.click()}
+            className="inline-flex items-center justify-center gap-2 min-h-11 rounded-xl bg-[#2B4B8C] text-white text-[11px] font-bold uppercase tracking-wider hover:bg-[#243f78] transition-colors"
+          >
+            <Camera size={15} />
+            Prendre une photo
+          </button>
+          <button
+            type="button"
+            onClick={() => galleryRef.current?.click()}
+            className="inline-flex items-center justify-center gap-2 min-h-11 rounded-xl bg-white text-[#1e3566] text-[11px] font-bold uppercase tracking-wider border border-[#2B4B8C]/20 hover:bg-[#2B4B8C]/[0.04] transition-colors"
+          >
+            <ImagePlus size={15} />
+            Choisir un fichier
+          </button>
+        </div>
+      )}
+      {displayPhoto && (
+        <motion.img
+          initial={{ opacity: 0, scale: 0.98 }}
+          animate={{ opacity: 1, scale: 1 }}
+          src={displayPhoto}
+          alt="Preuve contrôle"
+          className="w-full max-h-52 object-cover rounded-xl border border-[#2B4B8C]/15"
+        />
+      )}
+    </div>
+  );
 }
 
 export default function CleaningReportForm({
@@ -217,9 +308,10 @@ export default function CleaningReportForm({
       step="03"
       title="Signature"
       hint="Deux agents distincts pour valider le passage."
+      className="yh-controle-rise yh-controle-rise-delay-3"
     >
       {cleaningAgentOptions.length === 0 && (
-        <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2">
+        <p className="text-[11px] text-amber-950 bg-amber-50/90 border border-amber-200/80 rounded-xl px-3 py-2">
           Liste équipe indisponible — saisie libre temporaire.
         </p>
       )}
@@ -299,18 +391,25 @@ export default function CleaningReportForm({
   );
 
   return (
-    <div className="w-full max-w-md bg-gradient-to-b from-stone-50 via-white to-white p-5 sm:p-7 rounded-[1.75rem] border border-stone-200/80 shadow-2xl shadow-stone-900/10 my-auto">
-      <div className="flex items-start justify-between gap-3 mb-5">
+    <div className="yh-controle-sheet w-full max-w-md rounded-[1.75rem] p-5 sm:p-7 my-auto">
+      <div className="yh-controle-rise flex items-start justify-between gap-3 mb-6">
         <div className="flex items-start gap-3 min-w-0">
-          <div className="mt-0.5 h-10 w-10 rounded-2xl bg-[#2B4B8C] text-white flex items-center justify-center shadow-md shadow-[#2B4B8C]/25 shrink-0">
-            <ClipboardCheck size={20} />
+          <div className="mt-0.5 h-11 w-11 rounded-2xl bg-[linear-gradient(145deg,#2B4B8C,#1e3566)] text-white flex items-center justify-center shrink-0">
+            <ClipboardCheck size={20} strokeWidth={2.25} />
           </div>
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-stone-900 leading-none">
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#2B4B8C]/70 mb-1">
+              YameHome
+            </p>
+            <h1 className="yh-controle-display text-[1.65rem] sm:text-[1.85rem] font-semibold text-[#141414] leading-[1.05]">
               Contrôle logement
             </h1>
-            <p className="text-[12px] text-stone-500 mt-1.5 truncate">
-              {cleaningReport.calendarSlug || 'N/A'} · {cleaningReport.dateIntervention}
+            <p className="text-[13px] text-stone-500 mt-1.5 truncate">
+              <span className="font-semibold text-[#1e3566]">
+                {cleaningReport.calendarSlug || 'N/A'}
+              </span>
+              <span className="mx-1.5 text-stone-300">·</span>
+              {cleaningReport.dateIntervention}
             </p>
             {cleaningReport.menageId && cleaningReport.menageId !== 'MANUAL' && (
               <p className="text-[11px] text-stone-400 mt-0.5 truncate">
@@ -320,7 +419,7 @@ export default function CleaningReportForm({
           </div>
         </div>
         <span
-          className={`shrink-0 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border ${statusChip(
+          className={`shrink-0 text-[10px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-md border ${statusChip(
             cleaningReport.status
           )}`}
         >
@@ -328,8 +427,8 @@ export default function CleaningReportForm({
         </span>
       </div>
 
-      <div className="space-y-4">
-        <Section title="Statut du passage">
+      <div className="space-y-7">
+        <Section title="Statut du passage" className="yh-controle-rise yh-controle-rise-delay-1">
           <select
             disabled={isCleaningReadOnly}
             name="status"
@@ -345,21 +444,28 @@ export default function CleaningReportForm({
             <option value="REPORTÉ">Reporté</option>
           </select>
           {cleaningReport.status === 'PRÉVU' && showControleFields && (
-            <p className="text-[11px] text-stone-500 leading-snug">
+            <p className="text-[12px] text-stone-500 leading-snug">
               Valider → passage terminé automatiquement (sauf anomalie ou report).
             </p>
           )}
         </Section>
 
         {!showControleFields && cleaningReport.status === 'PRÉVU' && !isCleaningReadOnly && (
-          <div className="rounded-2xl border border-[#2B4B8C]/15 bg-[#2B4B8C]/[0.04] p-4 space-y-3">
-            <p className="text-sm text-stone-700 leading-relaxed">
-              Planifiez le passage, ou ouvrez le contrôle terrain (mesures, zones, compte-rendu).
-            </p>
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="space-y-3.5 rounded-2xl border border-[#2B4B8C]/15 bg-[linear-gradient(160deg,rgba(43,75,140,0.08),rgba(255,255,255,0.55))] p-4"
+          >
+            <div className="flex items-start gap-2.5">
+              <Sparkles size={16} className="text-[#2B4B8C] mt-0.5 shrink-0" />
+              <p className="text-[14px] text-stone-700 leading-relaxed">
+                Planifiez le passage, ou ouvrez le contrôle terrain — mesures, zones, compte-rendu.
+              </p>
+            </div>
             <button
               type="button"
               onClick={onExpandControle}
-              className="w-full bg-[#2B4B8C] hover:bg-[#243f78] text-white font-black py-4 rounded-2xl uppercase text-xs tracking-widest shadow-lg shadow-[#2B4B8C]/25"
+              className="w-full bg-[#2B4B8C] hover:bg-[#243f78] text-white font-extrabold py-4 rounded-2xl uppercase text-[11px] tracking-[0.16em] transition-colors"
             >
               Remplir le contrôle
             </button>
@@ -367,7 +473,7 @@ export default function CleaningReportForm({
               type="button"
               onClick={() => onSubmit('planning')}
               disabled={isSaving}
-              className="w-full bg-white hover:bg-stone-50 text-stone-700 font-bold py-3.5 rounded-2xl uppercase text-[10px] tracking-widest border border-stone-200 disabled:opacity-50"
+              className="w-full bg-white/80 hover:bg-white text-[#1e3566] font-bold py-3.5 rounded-2xl uppercase text-[10px] tracking-[0.14em] border border-[#2B4B8C]/15 disabled:opacity-50"
             >
               {isSaving ? '…' : 'Confirmer planification seulement'}
             </button>
@@ -387,7 +493,7 @@ export default function CleaningReportForm({
                 Effacer le planning
               </button>
             )}
-          </div>
+          </motion.div>
         )}
 
         {showControleFields && (
@@ -400,6 +506,7 @@ export default function CleaningReportForm({
                   step="01"
                   title="Mesures"
                   hint="Compteur, fluides, onduleur, serviettes."
+                  className="yh-controle-rise yh-controle-rise-delay-1"
                 >
                   <div>
                     <label className={labelClass}>kWh restants (compteur prépayé)</label>
@@ -417,7 +524,7 @@ export default function CleaningReportForm({
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-2.5">
                     <FluidToggle
                       label="Eau"
                       name="eau"
@@ -448,11 +555,11 @@ export default function CleaningReportForm({
                         : ''
                     }`}
                   >
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-amber-800">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-amber-800/90">
                       Onduleur / backup
                     </p>
                     {isOnduleurNonConcerne(cleaningReport.calendarSlug) ? (
-                      <p className="text-xs text-stone-600">Non concerné sur cette unité.</p>
+                      <p className="text-[13px] text-stone-600">Non concerné sur cette unité.</p>
                     ) : (
                       <>
                         <select
@@ -481,7 +588,7 @@ export default function CleaningReportForm({
                           </select>
                         )}
                         {cleaningReport.backupOnduleurFonctionne === 'NON' && (
-                          <p className="text-[11px] text-amber-950 bg-amber-50 border border-amber-200/80 p-2.5 rounded-xl leading-snug">
+                          <p className="text-[12px] text-amber-950 bg-amber-50/90 border border-amber-200/80 p-2.5 rounded-xl leading-snug">
                             Détaillez dans le compte-rendu. Valider reste possible ; Anomalie seulement
                             si le passage n’a pas pu être fait.
                           </p>
@@ -508,14 +615,15 @@ export default function CleaningReportForm({
                 </Section>
 
                 <Section
-                  step="01b"
+                  step="01"
                   title="Zones"
                   hint="Un geste par pièce — OK ou Pas OK."
+                  className="yh-controle-rise yh-controle-rise-delay-2"
                 >
-                  <p className="text-[12px] text-stone-600 leading-relaxed bg-stone-50 border border-stone-100 rounded-xl px-3 py-2.5">
+                  <p className="text-[13px] text-stone-600 leading-relaxed">
                     {CLEANING_ZONES_GUIDE}
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {CLEANING_ZONE_FIELDS.map(([name, label]) => (
                       <ZoneToggle
                         key={name}
@@ -532,7 +640,7 @@ export default function CleaningReportForm({
             )}
 
             {cleaningReport.status === 'REPORTÉ' && (
-              <p className="text-xs text-amber-950 bg-amber-50 border border-amber-200/80 p-3 rounded-2xl leading-snug">
+              <p className="text-[13px] text-amber-950 bg-amber-50/90 border border-amber-200/80 p-3.5 rounded-2xl leading-snug">
                 Motif du report (nouvelle date, accès…) — 20 caractères minimum.
               </p>
             )}
@@ -545,12 +653,13 @@ export default function CleaningReportForm({
                   ? 'Expliquez pourquoi le passage est reporté.'
                   : 'Décrivez l’état réel du logement (30 car. min.).'
               }
+              className="yh-controle-rise yh-controle-rise-delay-2"
             >
               <textarea
                 disabled={isCleaningReadOnly}
                 name="feedback"
                 rows={4}
-                className={`${fieldClass} resize-y min-h-[6.5rem]`}
+                className={`${fieldClass} resize-y min-h-[7rem] leading-relaxed`}
                 placeholder={
                   cleaningReport.status === 'REPORTÉ'
                     ? 'Motif du report (20 car. min.)…'
@@ -568,8 +677,8 @@ export default function CleaningReportForm({
                 <label
                   className={`flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-colors ${
                     cleaningReport.hasDamage
-                      ? 'border-[#ec7f54]/50 bg-[#ec7f54]/10'
-                      : 'border-stone-200 bg-stone-50/80'
+                      ? 'border-[var(--yh-coral)]/50 bg-[var(--yh-coral)]/10'
+                      : 'border-[#2B4B8C]/12 bg-white/60'
                   }`}
                 >
                   <input
@@ -578,10 +687,10 @@ export default function CleaningReportForm({
                     disabled={isCleaningReadOnly}
                     checked={Boolean(cleaningReport.hasDamage)}
                     onChange={onChange}
-                    className="mt-0.5 h-4 w-4 rounded border-stone-300 accent-[#ec7f54]"
+                    className="mt-0.5 h-4 w-4 rounded border-stone-300 accent-[var(--yh-coral)]"
                   />
                   <span className="min-w-0">
-                    <span className="block text-xs font-bold text-stone-900">
+                    <span className="block text-[13px] font-bold text-[#141414]">
                       Il y a un dégât / casse
                     </span>
                     <span className="block text-[11px] text-stone-500 mt-0.5">
@@ -598,13 +707,13 @@ export default function CleaningReportForm({
                       target: { name: 'status', value: 'ANOMALIE' },
                     } as React.ChangeEvent<HTMLSelectElement>)
                   }
-                  className="w-full text-left text-xs text-[#a9432c] bg-[#ec7f54]/12 border border-[#ec7f54]/45 rounded-2xl px-3.5 py-3 hover:bg-[#ec7f54]/18"
+                  className="w-full text-left text-[13px] text-[var(--yh-coral-ink)] bg-[var(--yh-coral)]/12 border border-[var(--yh-coral)]/40 rounded-2xl px-3.5 py-3 hover:bg-[var(--yh-coral)]/18 transition-colors"
                 >
                   Dégât signalé — passer en <strong>Anomalie</strong> pour alerter l’équipe WhatsApp ?
                 </button>
               )}
               {legacyNote && (
-                <p className="text-xs text-amber-950 bg-amber-50 border border-amber-200/80 p-3 rounded-2xl">
+                <p className="text-[13px] text-amber-950 bg-amber-50/90 border border-amber-200/80 p-3 rounded-2xl">
                   <span className="block text-[10px] font-bold uppercase tracking-wide text-amber-700 mb-1">
                     Ancien signalement casse
                   </span>
@@ -612,31 +721,11 @@ export default function CleaningReportForm({
                 </p>
               )}
               {showPhotoField && (
-                <div className="space-y-2 rounded-2xl border border-dashed border-stone-300 bg-stone-50/70 p-3.5">
-                  <label className="flex items-center gap-2 text-[11px] font-semibold text-stone-600">
-                    <Camera size={14} className="text-stone-500" />
-                    Photo (optionnel)
-                  </label>
-                  {!isCleaningReadOnly && (
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="block w-full text-xs text-stone-600"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0] || null;
-                        onPickPhoto(f);
-                      }}
-                    />
-                  )}
-                  {displayPhoto && (
-                    <img
-                      src={displayPhoto}
-                      alt="Preuve contrôle"
-                      className="w-full max-h-48 object-cover rounded-xl border border-stone-200"
-                    />
-                  )}
-                </div>
+                <PhotoPicker
+                  disabled={isCleaningReadOnly}
+                  displayPhoto={displayPhoto}
+                  onPickPhoto={onPickPhoto}
+                />
               )}
             </Section>
 
@@ -647,7 +736,7 @@ export default function CleaningReportForm({
                 <button
                   type="button"
                   onClick={onEdit}
-                  className="w-full bg-[#ec7f54] hover:bg-[#e06d3f] text-white font-black py-4 rounded-2xl uppercase text-xs tracking-widest shadow-md shadow-[#ec7f54]/25"
+                  className="w-full bg-[var(--yh-coral)] hover:bg-[#e06d3f] text-white font-extrabold py-4 rounded-2xl uppercase text-[11px] tracking-[0.14em] transition-colors"
                 >
                   Modifier le rapport
                 </button>
@@ -669,12 +758,12 @@ export default function CleaningReportForm({
                 </button>
               </div>
             ) : (
-              <div className="flex flex-col gap-2.5 pt-1">
+              <div className="flex flex-col gap-2.5 pt-1 yh-controle-rise yh-controle-rise-delay-3">
                 <button
                   type="button"
                   onClick={() => onSubmit('validate')}
                   disabled={isSaving || !agentsReady}
-                  className="w-full bg-[#2B4B8C] hover:bg-[#243f78] text-white font-black py-4 rounded-2xl shadow-lg shadow-[#2B4B8C]/25 uppercase text-xs tracking-widest disabled:opacity-50"
+                  className="w-full bg-[#2B4B8C] hover:bg-[#243f78] text-white font-extrabold py-4 rounded-2xl uppercase text-[11px] tracking-[0.16em] disabled:opacity-50 transition-colors"
                 >
                   {isSaving ? 'ENVOI…' : 'Valider le rapport'}
                 </button>
@@ -683,7 +772,7 @@ export default function CleaningReportForm({
                     type="button"
                     onClick={() => onSubmit('planning')}
                     disabled={isSaving}
-                    className="w-full bg-white hover:bg-stone-50 text-stone-700 font-bold py-3 rounded-2xl uppercase text-[10px] tracking-widest border border-stone-200 disabled:opacity-50"
+                    className="w-full bg-white/80 hover:bg-white text-[#1e3566] font-bold py-3 rounded-2xl uppercase text-[10px] tracking-[0.14em] border border-[#2B4B8C]/15 disabled:opacity-50"
                   >
                     Confirmer planification seulement
                   </button>
@@ -696,13 +785,13 @@ export default function CleaningReportForm({
                   Annuler
                 </button>
                 {!agentsReady && (
-                  <p className="text-[10px] text-center text-amber-900 bg-amber-50 border border-amber-200/80 rounded-xl p-2.5 leading-snug">
+                  <p className="text-[11px] text-center text-amber-950 bg-amber-50/90 border border-amber-200/80 rounded-xl p-2.5 leading-snug">
                     Agents requis pour valider
                     {cleaningReport.status === 'PRÉVU' ? ' (pas pour planifier seulement)' : ''}.
                   </p>
                 )}
                 {cleaningSubmitHint && (
-                  <p className="text-xs text-center text-red-600 font-semibold leading-snug">
+                  <p className="text-[13px] text-center text-red-600 font-semibold leading-snug">
                     {cleaningSubmitHint}
                   </p>
                 )}

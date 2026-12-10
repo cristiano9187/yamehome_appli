@@ -2338,12 +2338,13 @@ export default function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] bg-[#E4E3E0] text-[#141414] p-6 font-sans flex flex-col items-center overflow-y-auto"
+            className="yh-controle-scrim fixed inset-0 z-[100] text-[#141414] p-4 sm:p-6 flex flex-col items-center overflow-y-auto"
           >
             <motion.div
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
-              className="w-full max-w-md my-auto"
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-[1] w-full max-w-md my-auto"
             >
               <CleaningReportForm
                 cleaningReport={cleaningReport}
