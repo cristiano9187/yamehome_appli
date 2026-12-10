@@ -142,15 +142,15 @@ function ZoneToggle({
   return (
     <div className="space-y-2">
       <p className="text-[12px] font-semibold text-[#1e3566]">{label}</p>
-      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#2B4B8C]/[0.05] border border-[#2B4B8C]/08">
+      <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#2B4B8C]/[0.06]">
         <button
           type="button"
           disabled={disabled}
           onClick={() => set('OK')}
-          className={`min-h-12 rounded-xl text-xs font-extrabold uppercase tracking-wide transition-all disabled:opacity-50 ${
+          className={`min-h-11 rounded-[0.65rem] text-[11px] font-extrabold uppercase tracking-wide border-0 outline-none ring-0 focus-visible:ring-2 focus-visible:ring-[#2B4B8C]/30 transition-all disabled:opacity-50 ${
             value === 'OK'
-              ? 'bg-emerald-600 text-white'
-              : 'text-stone-600 hover:bg-white/80'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-stone-600 hover:bg-white/70'
           }`}
         >
           OK
@@ -159,10 +159,10 @@ function ZoneToggle({
           type="button"
           disabled={disabled}
           onClick={() => set('PAS_OK')}
-          className={`min-h-12 rounded-xl text-xs font-extrabold uppercase tracking-wide transition-all disabled:opacity-50 ${
+          className={`min-h-11 rounded-[0.65rem] text-[11px] font-extrabold uppercase tracking-wide border-0 outline-none ring-0 focus-visible:ring-2 focus-visible:ring-[var(--yh-coral)]/35 transition-all disabled:opacity-50 ${
             value === 'PAS_OK'
-              ? 'bg-[var(--yh-coral)] text-white'
-              : 'text-stone-600 hover:bg-white/80'
+              ? 'bg-[var(--yh-coral)] text-white shadow-sm'
+              : 'text-stone-600 hover:bg-white/70'
           }`}
         >
           Pas OK
@@ -305,7 +305,7 @@ export default function CleaningReportForm({
 
   const agentsBlock = (
     <Section
-      step="03"
+      step="04"
       title="Signature"
       hint="Deux agents distincts pour valider le passage."
       className="yh-controle-rise yh-controle-rise-delay-3"
@@ -615,7 +615,7 @@ export default function CleaningReportForm({
                 </Section>
 
                 <Section
-                  step="01"
+                  step="02"
                   title="Zones"
                   hint="Un geste par pièce — OK ou Pas OK."
                   className="yh-controle-rise yh-controle-rise-delay-2"
@@ -646,7 +646,7 @@ export default function CleaningReportForm({
             )}
 
             <Section
-              step="02"
+              step="03"
               title={cleaningReport.status === 'REPORTÉ' ? 'Motif du report' : 'Compte-rendu'}
               hint={
                 cleaningReport.status === 'REPORTÉ'
