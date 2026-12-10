@@ -106,13 +106,45 @@ const opts = buildCleaningAgentOptions(
       email: 'admin@yamehome.com',
       role: 'admin',
     },
+    {
+      email: 'yamehome.yaounde@gmail.com',
+      role: 'admin',
+    },
+    {
+      email: 'steve.agent@yamehome.com',
+      role: 'agent',
+      // pas de linkedEmployeeId ni canCreateTickets → exclu du pool tickets, inclus ici
+    },
+    {
+      email: 'edwige.a@yamehome.com',
+      role: 'agent',
+      linkedEmployeeId: 'emp-edwige',
+    },
+    {
+      email: 'edwige.b@yamehome.com',
+      role: 'agent',
+      linkedEmployeeId: 'emp-edwige',
+    },
   ],
-  new Map([['emp1', 'Alice Ops']]),
-  (email) => (email || '').toLowerCase() === 'admin@yamehome.com'
+  new Map([
+    ['emp1', 'Alice Ops'],
+    ['emp-edwige', 'Edwige Kouayep'],
+  ]),
+  (email) => (email || '').toLowerCase() === 'admin@yamehome.com',
+  [{ id: 'emp-steve', name: 'Steve', active: true }]
 );
 assert(opts.every((o) => o.email !== 'gardien@yamehome.com'), 'exclut gardien keybox');
+assert(
+  opts.every((o) => o.email !== 'yamehome.yaounde@gmail.com'),
+  'exclut compte réception yamehome.yaounde'
+);
 assert(opts.some((o) => o.label === 'Alice Ops'), 'label employé lié');
-assert(opts.length >= 2, 'pool agents non vide');
+assert(opts.some((o) => o.label === 'Steve' || o.email === 'steve.agent@yamehome.com'), 'inclut Steve');
+assert(
+  opts.filter((o) => o.label === 'Edwige Kouayep').length === 1,
+  'dédup Edwige (même linkedEmployeeId)'
+);
+assert(opts.length >= 3, 'pool agents non vide');
 
 const emptyFallback = buildCleaningAgentOptions(
   [{ email: 'seul@yamehome.com', role: 'agent', keyboxGuardOnly: true }],
@@ -120,6 +152,22 @@ const emptyFallback = buildCleaningAgentOptions(
   () => false
 );
 assert(emptyFallback.length === 0, 'aucun option si seulement gardiens → UI saisie libre');
+
+const employeeOnlySteve = buildCleaningAgentOptions(
+  [{ email: 'yamehome.yaounde@gmail.com', role: 'admin' }],
+  new Map(),
+  () => false,
+  [
+    { id: 'e1', name: 'Steve N.', active: true },
+    { id: 'e2', name: 'Ancien', active: false },
+  ]
+);
+assert(employeeOnlySteve.some((o) => o.label === 'Steve N.'), 'employé actif Steve sans whitelist');
+assert(employeeOnlySteve.every((o) => o.label !== 'Ancien'), 'employé inactif exclu');
+assert(
+  employeeOnlySteve.every((o) => o.email !== 'yamehome.yaounde@gmail.com'),
+  'réception exclue même si admin'
+);
 
 assert(statusForCleaningSubmit('PRÉVU', 'planning') === 'PRÉVU', 'planning → PRÉVU');
 assert(statusForCleaningSubmit('PRÉVU', 'validate') === 'EFFECTUÉ', 'validate depuis PRÉVU → EFFECTUÉ');

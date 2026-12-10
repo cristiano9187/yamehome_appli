@@ -422,7 +422,12 @@ export default function App() {
     for (const e of cleaningEmployees) {
       if (e.id) employeesById.set(e.id, e.name);
     }
-    return buildCleaningAgentOptions(cleaningAuthEmails, employeesById, isMainAdminEmail);
+    return buildCleaningAgentOptions(
+      cleaningAuthEmails,
+      employeesById,
+      isMainAdminEmail,
+      cleaningEmployees
+    );
   }, [cleaningAuthEmails, cleaningEmployees]);
 
   const showCleaningControleFields =
@@ -460,7 +465,7 @@ export default function App() {
     if (cleaningReport.status !== 'PRÉVU') setControleExpanded(true);
   }, [isCleaningMode, cleaningReport.status]);
 
-  /** Liste agents contrôle logement = même pool que destinataires tickets. */
+  /** Liste agents contrôle logement = whitelist + employés actifs (hors réception / keybox). */
   useEffect(() => {
     if (!isCleaningMode || !user) return;
     let cancelled = false;

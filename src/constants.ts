@@ -1,7 +1,36 @@
-import { AuthorizedEmail, CaisseId, TarifMap, UserProfile } from './types';
+import { AuthorizedEmail, CaisseId, Employee, TarifMap, UserProfile } from './types';
 
 /** Ne pas ouvrir la vue Coûts via le seul rôle admin ; droits via bouton « Vue Coûts » (sauf super-admins). */
 export const FINANCE_COSTS_OPT_OUT_EMAILS = new Set(['yamehome.yaounde@gmail.com']);
+
+/**
+ * Comptes partagés réception / site (pas une personne) — exclus des listes Agent terrain / Contrôle qualité.
+ * Inclut yamehome.yaounde et variantes local-part (réception, accueil, yaounde).
+ */
+export const CLEANING_AGENT_EXCLUDED_EMAILS = new Set(['yamehome.yaounde@gmail.com']);
+
+export function isReceptionSharedAccount(email?: string | null): boolean {
+  const e = (email || '').toLowerCase().trim();
+  if (!e) return false;
+  if (CLEANING_AGENT_EXCLUDED_EMAILS.has(e)) return true;
+  if (FINANCE_COSTS_OPT_OUT_EMAILS.has(e)) return true;
+  const local = e.split('@')[0] || '';
+  if (local === 'yamehome.yaounde' || local === 'yamehome.reception' || local === 'yamehome.accueil') {
+    return true;
+  }
+  // Variantes : yamehome-reception@…, yamehome_accueil@…, yamehome.yaounde+ops@…
+  if (/^yamehome([._+-]?(yaounde|reception|accueil|recep))/.test(local)) return true;
+  return false;
+}
+
+function normalizeCleaningAgentLabel(label: string): string {
+  return label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /** Qui voit le menu Coûts & marges (aligné sur firestore.rules `canAccessFinance`). */
 export function canSeeCostsMenu(
@@ -199,23 +228,69 @@ export function authorizedEmailDisplayLabel(
 }
 
 /**
+ * Ligne whitelist proposée pour Agent terrain / Contrôle qualité.
+ * Plus large que les tickets : tout agent/admin hors gardien keybox et hors compte réception.
+ * (Un agent sans linkedEmployeeId / canCreateTickets était exclu du pool tickets → absents type Steve.)
+ */
+export function isCleaningAgentAssignableRow(
+  row: Pick<AuthorizedEmail, 'email' | 'role' | 'keyboxGuardOnly' | 'canCreateTickets' | 'linkedEmployeeId'>,
+  isMainAdminEmail: (email?: string | null) => boolean
+): boolean {
+  if (isReceptionSharedAccount(row.email)) return false;
+  if (row.keyboxGuardOnly === true) return false;
+  if (isMainAdminEmail(row.email)) return true;
+  if (row.role === 'admin' || row.role === 'agent') return true;
+  // Filet de sécurité si rôle manquant mais flags tickets / employé lié
+  return isTicketAssignableRow(row, isMainAdminEmail);
+}
+
+/**
  * Options Agent terrain / Contrôle qualité (contrôle logement).
- * Même filtre que les destinataires tickets ; fallback hors gardiens keybox.
+ * Source : whitelist `authorized_emails` (filtre cleaning) + employés actifs non déjà couverts.
+ * Dédup par employé lié puis par libellé normalisé (casse / accents) — corrige doublons type Edwige.
  */
 export function buildCleaningAgentOptions(
   rows: AuthorizedEmail[],
   employeesById: Map<string, string>,
-  isMainAdminEmail: (email?: string | null) => boolean
+  isMainAdminEmail: (email?: string | null) => boolean,
+  employees: Pick<Employee, 'id' | 'name' | 'active'>[] = []
 ): { email: string; label: string }[] {
-  const preferred = rows.filter((a) => isTicketAssignableRow(a, isMainAdminEmail));
+  const preferred = rows.filter((a) => isCleaningAgentAssignableRow(a, isMainAdminEmail));
   const pool =
-    preferred.length > 0 ? preferred : rows.filter((a) => a.keyboxGuardOnly !== true);
-  return [...pool]
-    .map((a) => ({
-      email: a.email,
-      label: authorizedEmailDisplayLabel(a, employeesById),
-    }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
+    preferred.length > 0
+      ? preferred
+      : rows.filter((a) => a.keyboxGuardOnly !== true && !isReceptionSharedAccount(a.email));
+
+  const byEmployeeId = new Set<string>();
+  const byLabel = new Set<string>();
+  const out: { email: string; label: string }[] = [];
+
+  const pushUnique = (email: string, label: string, linkedEmployeeId?: string | null) => {
+    const trimmed = (label || '').trim();
+    if (!trimmed) return;
+    if (isReceptionSharedAccount(email)) return;
+    const labelKey = normalizeCleaningAgentLabel(trimmed);
+    if (!labelKey) return;
+    if (linkedEmployeeId && byEmployeeId.has(linkedEmployeeId)) return;
+    if (byLabel.has(labelKey)) return;
+    if (linkedEmployeeId) byEmployeeId.add(linkedEmployeeId);
+    byLabel.add(labelKey);
+    out.push({ email, label: trimmed });
+  };
+
+  for (const a of pool) {
+    const linkedId = a.linkedEmployeeId || null;
+    pushUnique(a.email, authorizedEmailDisplayLabel(a, employeesById), linkedId);
+  }
+
+  // Employés actifs absents de la whitelist (ex. Steve sans flags tickets / sans e-mail assignable).
+  for (const emp of employees) {
+    if (!emp?.id || !emp.active) continue;
+    if (byEmployeeId.has(emp.id)) continue;
+    pushUnique(`employee:${emp.id}`, emp.name, emp.id);
+  }
+
+  return out.sort((a, b) => a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
 }
 
 /** Changer un code, déposer des clés — tout agent/admin avec accès app (pas les gardiens). */
