@@ -166,4 +166,33 @@ const legacyZones = normalizeCleaningReport({
 assert(legacyZones.checkEntreeSalon === 'OK', 'normalize legacy bool zones');
 assert(zonesAllAnswered(legacyZones) === true, 'legacy all true → answered');
 
-console.log('OK — compte-rendu / hasDamage / agents / effectué auto / zones OK-PAS_OK');
+const withPhoto = normalizeCleaningReport({
+  menageId: 'YH-P',
+  calendarSlug: 'modena',
+  dateIntervention: '2026-12-10',
+  agentEtape1: 'A',
+  agentEtape2: 'B',
+  status: 'ANOMALIE',
+  feedback: 'Fuite visible sous évier, photo jointe pour le suivi.',
+  photoUrl: 'https://example.com/p.jpg',
+  photoStoragePath: 'cleaning_attachments/x/p.jpg',
+  checkEntreeSalon: 'OK',
+  checkCuisine: 'PAS_OK',
+  checkChambres: 'OK',
+  checkSdb: 'OK',
+  createdAt: new Date().toISOString(),
+});
+assert(withPhoto.photoUrl === 'https://example.com/p.jpg', 'photoUrl normalisé');
+assert(zonesHasPasOk(withPhoto) === true, 'photo case PAS_OK');
+
+const canonTowels = canonicalizeCleaningReportFields({
+  ...withPhoto,
+  nombreServiettes: 4,
+  serviettesPropresRangees: false,
+  hasDamage: true,
+  damages: 'legacy',
+});
+assert(canonTowels.serviettesPropresRangees === true, 'canonicalize serviettes sans checkbox');
+assert(canonTowels.damages === '', 'canonicalize vide damages');
+
+console.log('OK — compte-rendu / hasDamage / agents / effectué auto / zones / polish fiche');

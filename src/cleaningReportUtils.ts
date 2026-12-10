@@ -111,6 +111,9 @@ export function canonicalizeCleaningReportFields(r: CleaningReport): CleaningRep
     hasDamage: Boolean(r.hasDamage),
     // Nouveau modèle : un seul compte-rendu. On n’écrit plus de récit dans `damages`.
     damages: '',
+    // Checkbox « rangées » retirée de l’UI — on conserve le champ pour l’historique.
+    serviettesPropresRangees:
+      r.nombreServiettes != null && !Number.isNaN(r.nombreServiettes) ? true : Boolean(r.serviettesPropresRangees),
   };
 }
 
@@ -299,6 +302,11 @@ export function normalizeCleaningReport(raw: Record<string, unknown>): CleaningR
     checkCuisine: normalizeZoneValue(rest.checkCuisine),
     checkChambres: normalizeZoneValue(rest.checkChambres),
     checkSdb: normalizeZoneValue(rest.checkSdb),
+    photoUrl: typeof rest.photoUrl === 'string' && rest.photoUrl.trim() ? rest.photoUrl.trim() : undefined,
+    photoStoragePath:
+      typeof rest.photoStoragePath === 'string' && rest.photoStoragePath.trim()
+        ? rest.photoStoragePath.trim()
+        : undefined,
     createdAt: String(rest.createdAt ?? new Date().toISOString())
   };
 }
@@ -380,7 +388,6 @@ export function effectuéMériteAffichageAlerte(r: CleaningReport): boolean {
   if (effectuéSignaleUnSouciTextuel(r)) return true;
   if (r.eau === 'NON' || r.courant === 'NON' || r.internet === 'NON') return true;
   if (!isOnduleurNonConcerne(r.calendarSlug) && r.backupOnduleurFonctionne === 'NON') return true;
-  if (!r.serviettesPropresRangees) return true;
   if (zonesHasPasOk(r)) return true;
   if (!isOnduleurNonConcerne(r.calendarSlug) && r.backupBatterieBarres === 1) return true;
   return false;
