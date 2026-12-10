@@ -122,10 +122,14 @@ export interface CleaningReport {
   backupBatterieBarres: 1 | 2 | 3 | null;
   nombreServiettes: number | null;
   serviettesPropresRangees: boolean;
-  checkEntreeSalon: boolean;
-  checkCuisine: boolean;
-  checkChambres: boolean;
-  checkSdb: boolean;
+  /**
+   * État par zone — `OK` | `PAS_OK` (vide = non renseigné).
+   * Anciens booléens : `true` → OK ; `false` / absent → vide (pas pré-coché).
+   */
+  checkEntreeSalon: '' | 'OK' | 'PAS_OK';
+  checkCuisine: '' | 'OK' | 'PAS_OK';
+  checkChambres: '' | 'OK' | 'PAS_OK';
+  checkSdb: '' | 'OK' | 'PAS_OK';
   createdAt: string;
 }
 

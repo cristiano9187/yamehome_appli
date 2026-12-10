@@ -8,6 +8,9 @@ import {
   legacyDamagesDisplayNote,
   effectuéSignaleUnSouciTextuel,
   statusForCleaningSubmit,
+  normalizeZoneValue,
+  zonesAllAnswered,
+  zonesHasPasOk,
 } from '../src/cleaningReportUtils';
 import { buildCleaningAgentOptions } from '../src/constants';
 
@@ -122,4 +125,45 @@ assert(statusForCleaningSubmit('ANOMALIE', 'validate') === 'ANOMALIE', 'validate
 assert(statusForCleaningSubmit('REPORTÉ', 'validate') === 'REPORTÉ', 'validate garde REPORTÉ');
 assert(statusForCleaningSubmit('EFFECTUÉ', 'validate') === 'EFFECTUÉ', 'validate garde EFFECTUÉ');
 
-console.log('OK — compte-rendu unifié / hasDamage / legacy damages / sélecteurs agents / effectué auto');
+assert(normalizeZoneValue(true) === 'OK', 'legacy true → OK');
+assert(normalizeZoneValue(false) === '', 'legacy false → vide (pas pré-coché)');
+assert(normalizeZoneValue('OK') === 'OK', 'OK inchangé');
+assert(normalizeZoneValue('PAS_OK') === 'PAS_OK', 'PAS_OK inchangé');
+assert(normalizeZoneValue(undefined) === '', 'absent → vide');
+
+const zonesOk = {
+  checkEntreeSalon: 'OK',
+  checkCuisine: 'OK',
+  checkChambres: 'OK',
+  checkSdb: 'OK',
+};
+assert(zonesAllAnswered(zonesOk) === true, '4 zones OK → answered');
+assert(zonesHasPasOk(zonesOk) === false, 'pas de PAS_OK');
+
+const zonesMixed = {
+  checkEntreeSalon: 'OK',
+  checkCuisine: 'PAS_OK',
+  checkChambres: 'OK',
+  checkSdb: '',
+};
+assert(zonesAllAnswered(zonesMixed) === false, 'zone vide → not answered');
+assert(zonesHasPasOk(zonesMixed) === true, 'détecte PAS_OK');
+
+const legacyZones = normalizeCleaningReport({
+  menageId: 'YH-Z',
+  calendarSlug: 'modena',
+  dateIntervention: '2026-12-10',
+  agentEtape1: 'A',
+  agentEtape2: 'B',
+  status: 'EFFECTUÉ',
+  feedback: 'Passage OK, logement prêt pour le prochain séjour client.',
+  checkEntreeSalon: true,
+  checkCuisine: true,
+  checkChambres: true,
+  checkSdb: true,
+  createdAt: new Date().toISOString(),
+});
+assert(legacyZones.checkEntreeSalon === 'OK', 'normalize legacy bool zones');
+assert(zonesAllAnswered(legacyZones) === true, 'legacy all true → answered');
+
+console.log('OK — compte-rendu / hasDamage / agents / effectué auto / zones OK-PAS_OK');
