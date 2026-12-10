@@ -30,8 +30,8 @@ import {
   waitForPendingWrites
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { TARIFS, PAYMENT_METHODS, PAYMENT_METHODS_BASE, MOBILE_PAYMENT_METHOD_OPTIONS, HOSTS, getHostsForApartment, getRateForApartment, formatCurrency, SITES, SITE_MAPPING, isOnduleurNonConcerne, canSeeCostsMenu, canSeeObligationsRail, canUseKeybox, isKeyboxGuardOnly, canAccessCaisse, canSeeTickets } from './constants';
-import { ReceiptData, ReceiptStaySegment, CleaningReport, Payment, UserProfile, AuthorizedEmail, BlockedDate, Prospect, ClientProfile, ClientProfileSeed, AgentProfile, Ticket } from './types';
+import { TARIFS, PAYMENT_METHODS, PAYMENT_METHODS_BASE, MOBILE_PAYMENT_METHOD_OPTIONS, HOSTS, getHostsForApartment, getRateForApartment, formatCurrency, SITES, SITE_MAPPING, isOnduleurNonConcerne, canSeeCostsMenu, canSeeObligationsRail, canUseKeybox, isKeyboxGuardOnly, canAccessCaisse, canSeeTickets, buildCleaningAgentOptions } from './constants';
+import { ReceiptData, ReceiptStaySegment, CleaningReport, Payment, UserProfile, AuthorizedEmail, BlockedDate, Prospect, ClientProfile, ClientProfileSeed, AgentProfile, Ticket, Employee } from './types';
 import {
   defaultCleaningChecklist,
   normalizeCleaningReport,
@@ -42,6 +42,7 @@ import {
   buildCleaningSlotsMap,
   cleaningSlotKey,
   isCleaningStatusAnnulé,
+  legacyDamagesDisplayNote,
 } from './cleaningReportUtils';
 import { syncReservationPublicCalendar, deleteAllReservationEventsForReceipt } from './utils/publicCalendar';
 import {
@@ -401,10 +402,21 @@ export default function App() {
     agentEtape2: '',
     status: 'PRÉVU', 
     feedback: '', 
+    hasDamage: false,
     damages: '', 
     ...defaultCleaningChecklist,
     createdAt: new Date().toISOString()
   });
+  const [cleaningAuthEmails, setCleaningAuthEmails] = useState<AuthorizedEmail[]>([]);
+  const [cleaningEmployees, setCleaningEmployees] = useState<Employee[]>([]);
+
+  const cleaningAgentOptions = useMemo(() => {
+    const employeesById = new Map<string, string>();
+    for (const e of cleaningEmployees) {
+      if (e.id) employeesById.set(e.id, e.name);
+    }
+    return buildCleaningAgentOptions(cleaningAuthEmails, employeesById, isMainAdminEmail);
+  }, [cleaningAuthEmails, cleaningEmployees]);
 
   // Chambres sans onduleur / anti-délestage (Gallaghers) : ne pas conserver d’ancienne saisie backup
   useEffect(() => {
@@ -415,6 +427,32 @@ export default function App() {
       return { ...prev, backupOnduleurFonctionne: '', backupBatterieBarres: null };
     });
   }, [isCleaningMode, isCleaningReadOnly, cleaningReport.calendarSlug]);
+
+  /** Liste agents contrôle logement = même pool que destinataires tickets. */
+  useEffect(() => {
+    if (!isCleaningMode || !user) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [authSnap, empSnap] = await Promise.all([
+          getDocs(collection(db, 'authorized_emails')),
+          getDocs(collection(db, 'employees')),
+        ]);
+        if (cancelled) return;
+        setCleaningAuthEmails(
+          authSnap.docs.map((d) => ({ id: d.id, ...(d.data() as AuthorizedEmail) }))
+        );
+        setCleaningEmployees(
+          empSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Employee, 'id'>) }))
+        );
+      } catch (e) {
+        console.warn('[controle] chargement liste agents', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCleaningMode, user]);
 
   // --- AUTH ---
   useEffect(() => {
@@ -1568,6 +1606,7 @@ export default function App() {
                 agentEtape2: '',
                 status: 'PRÉVU',
                 feedback: '',
+                hasDamage: false,
                 damages: '',
                 ...defaultCleaningChecklist,
                 createdAt: new Date().toISOString()
@@ -2258,30 +2297,86 @@ export default function App() {
               <div className="space-y-6">
                 <div className="space-y-3">
                   <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Deux agents requis pour valider le rapport</p>
-                  <div>
-                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
-                    <input 
-                      disabled={isCleaningReadOnly} 
-                      type="text" 
-                      name="agentEtape1" 
-                      className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Nom de l'agent terrain" 
-                      value={cleaningReport.agentEtape1} 
-                      onChange={handleCleaningChange} 
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
-                    <input 
-                      disabled={isCleaningReadOnly} 
-                      type="text" 
-                      name="agentEtape2" 
-                      className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Nom du contrôle qualité" 
-                      value={cleaningReport.agentEtape2} 
-                      onChange={handleCleaningChange} 
-                    />
-                  </div>
+                  {cleaningAgentOptions.length > 0 ? (
+                    <>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
+                        <select
+                          disabled={isCleaningReadOnly}
+                          name="agentEtape1"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none"
+                          value={cleaningReport.agentEtape1}
+                          onChange={handleCleaningChange}
+                        >
+                          <option value="">— Choisir —</option>
+                          {cleaningReport.agentEtape1 &&
+                            !cleaningAgentOptions.some((o) => o.label === cleaningReport.agentEtape1) && (
+                              <option value={cleaningReport.agentEtape1}>
+                                {cleaningReport.agentEtape1} (historique)
+                              </option>
+                            )}
+                          {cleaningAgentOptions.map((o) => (
+                            <option key={`t-${o.email}`} value={o.label}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
+                        <select
+                          disabled={isCleaningReadOnly}
+                          name="agentEtape2"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none"
+                          value={cleaningReport.agentEtape2}
+                          onChange={handleCleaningChange}
+                        >
+                          <option value="">— Choisir —</option>
+                          {cleaningReport.agentEtape2 &&
+                            !cleaningAgentOptions.some((o) => o.label === cleaningReport.agentEtape2) && (
+                              <option value={cleaningReport.agentEtape2}>
+                                {cleaningReport.agentEtape2} (historique)
+                              </option>
+                            )}
+                          {cleaningAgentOptions.map((o) => (
+                            <option key={`q-${o.email}`} value={o.label}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2">
+                        Liste équipe indisponible — saisie libre temporaire.
+                      </p>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
+                        <input
+                          disabled={isCleaningReadOnly}
+                          type="text"
+                          name="agentEtape1"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50"
+                          placeholder="Nom de l'agent terrain"
+                          value={cleaningReport.agentEtape1}
+                          onChange={handleCleaningChange}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
+                        <input
+                          disabled={isCleaningReadOnly}
+                          type="text"
+                          name="agentEtape2"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50"
+                          placeholder="Nom du contrôle qualité"
+                          value={cleaningReport.agentEtape2}
+                          onChange={handleCleaningChange}
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
                 
                 <div>
@@ -2481,20 +2576,20 @@ export default function App() {
                   </p>
                 )}
 
-                <div>
+                <div className="space-y-3">
                   <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">
                     {cleaningReport.status === 'PRÉVU'
                       ? 'Notes (optionnel)'
-                      : 'Compte-rendu & observations'}
+                      : 'Compte-rendu'}
                   </label>
                   <textarea 
                     disabled={isCleaningReadOnly} 
                     name="feedback" 
-                    rows={4} 
+                    rows={5} 
                     className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
                     placeholder={
                       cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE'
-                        ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, remarques…"
+                        ? "Décrivez l’état réel du logement (min. 30 caractères) : propreté, manques, dégâts éventuels…"
                         : cleaningReport.status === 'REPORTÉ'
                           ? "Motif du report (20 caractères min.)…"
                           : "Commentaire sur l’état général…"
@@ -2503,24 +2598,37 @@ export default function App() {
                     onChange={handleCleaningChange}
                   ></textarea>
                   {(cleaningReport.status === 'EFFECTUÉ' || cleaningReport.status === 'ANOMALIE') && (
-                    <p className="text-[10px] text-gray-400 mt-1">Un simple « RAS » n’est plus accepté — soyez précis.</p>
+                    <p className="text-[10px] text-gray-400">Un simple « RAS » n’est plus accepté — soyez précis. Le détail d’un dégât va aussi dans ce texte.</p>
                   )}
+                  {cleaningReport.status !== 'PRÉVU' && cleaningReport.status !== 'ANNULÉ' && (
+                    <label className="flex items-start gap-3 p-3 rounded-xl border border-gray-200 bg-white cursor-pointer">
+                      <input
+                        type="checkbox"
+                        name="hasDamage"
+                        disabled={isCleaningReadOnly}
+                        checked={Boolean(cleaningReport.hasDamage)}
+                        onChange={handleCleaningChange}
+                        className="mt-0.5 h-4 w-4 rounded border-gray-300"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold text-gray-900">Il y a un dégât / casse</span>
+                        <span className="block text-[10px] text-gray-500 mt-0.5 leading-snug">
+                          Optionnel. Si oui, décrivez-le dans le compte-rendu ci-dessus. Pour une alerte équipe WhatsApp, passez aussi le statut en « Anomalie signalée ».
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                  {(() => {
+                    const legacyNote = legacyDamagesDisplayNote(cleaningReport);
+                    if (!legacyNote) return null;
+                    return (
+                      <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200/80 p-3 rounded-xl leading-relaxed">
+                        <span className="block text-[10px] font-black uppercase tracking-widest text-amber-700 mb-1">Ancien signalement casse</span>
+                        {legacyNote}
+                      </p>
+                    );
+                  })()}
                 </div>
-                
-                {cleaningReport.status !== 'PRÉVU' && (
-                  <div>
-                    <label className="text-[10px] text-red-400 font-black uppercase tracking-widest mb-2 block">Casse / dommages</label>
-                    <textarea 
-                      disabled={isCleaningReadOnly} 
-                      name="damages" 
-                      rows={3} 
-                      className="w-full bg-white border border-red-100 rounded-xl p-3 text-sm outline-none focus:border-red-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Signaler une casse, une tache, un objet cassé… (laisser vide si rien)" 
-                      value={cleaningReport.damages} 
-                      onChange={handleCleaningChange}
-                    ></textarea>
-                  </div>
-                )}
                 
                 {isCleaningReadOnly ? (
                    <div className="flex flex-col gap-3 mt-8">
@@ -3501,6 +3609,7 @@ export default function App() {
                     agentEtape2: '',
                     status: 'PRÉVU',
                     feedback: '',
+                    hasDamage: false,
                     damages: '',
                     ...defaultCleaningChecklist,
                     createdAt: new Date().toISOString(),
@@ -3964,6 +4073,7 @@ export default function App() {
                         agentEtape2: '',
                         status: 'PRÉVU',
                         feedback: '',
+                        hasDamage: false,
                         damages: '',
                         ...defaultCleaningChecklist,
                         createdAt: new Date().toISOString()

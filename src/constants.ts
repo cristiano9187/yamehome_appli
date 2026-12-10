@@ -188,6 +188,36 @@ export function isTicketAssignableRow(
   return false;
 }
 
+/** Libellé affichable (employé lié sinon local-part email) — même règle que Tickets. */
+export function authorizedEmailDisplayLabel(
+  a: Pick<AuthorizedEmail, 'email' | 'linkedEmployeeId'>,
+  employeesById: Map<string, string>
+): string {
+  const linked = a.linkedEmployeeId ? employeesById.get(a.linkedEmployeeId) : null;
+  if (linked) return linked;
+  return a.email.split('@')[0] || a.email;
+}
+
+/**
+ * Options Agent terrain / Contrôle qualité (contrôle logement).
+ * Même filtre que les destinataires tickets ; fallback hors gardiens keybox.
+ */
+export function buildCleaningAgentOptions(
+  rows: AuthorizedEmail[],
+  employeesById: Map<string, string>,
+  isMainAdminEmail: (email?: string | null) => boolean
+): { email: string; label: string }[] {
+  const preferred = rows.filter((a) => isTicketAssignableRow(a, isMainAdminEmail));
+  const pool =
+    preferred.length > 0 ? preferred : rows.filter((a) => a.keyboxGuardOnly !== true);
+  return [...pool]
+    .map((a) => ({
+      email: a.email,
+      label: authorizedEmailDisplayLabel(a, employeesById),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
+}
+
 /** Changer un code, déposer des clés — tout agent/admin avec accès app (pas les gardiens). */
 export function canOperateKeybox(profile: UserProfile | null): boolean {
   return !!(profile?.email) && !isKeyboxGuardOnly(profile);
