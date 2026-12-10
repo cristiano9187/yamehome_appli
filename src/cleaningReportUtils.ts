@@ -393,6 +393,26 @@ export function effectuéMériteAffichageAlerte(r: CleaningReport): boolean {
   return false;
 }
 
+/** Ton calendrier Contrôle — partagé desktop / mobile (orange #ec7f54 = anomalie / attention). */
+export type CleaningCalendarTone = 'planned' | 'ok' | 'issue' | 'postponed';
+
+/**
+ * Couleur du carreau calendrier pour un rapport affiché.
+ * `null` = pas de rapport (jour calculé « à faire » → traité comme planned côté UI).
+ */
+export function cleaningCalendarTone(
+  r: CleaningReport | null | undefined
+): CleaningCalendarTone | null {
+  if (!r) return null;
+  if (r.status === 'REPORTÉ') return 'postponed';
+  if (r.status === 'PRÉVU') return 'planned';
+  if (r.status === 'ANOMALIE') return 'issue';
+  if (r.status === 'EFFECTUÉ') {
+    return effectuéMériteAffichageAlerte(r) ? 'issue' : 'ok';
+  }
+  return null;
+}
+
 /**
  * Statut enregistré « Effectué » mais le compte-rendu ou la casse décrivent un souci
  * → le calendrier affiche l’alerte orange (comme « Anomalie »), pas le vert.

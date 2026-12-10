@@ -11,6 +11,8 @@ import {
   normalizeZoneValue,
   zonesAllAnswered,
   zonesHasPasOk,
+  cleaningCalendarTone,
+  effectuéMériteAffichageAlerte,
 } from '../src/cleaningReportUtils';
 import { buildCleaningAgentOptions } from '../src/constants';
 
@@ -195,4 +197,23 @@ const canonTowels = canonicalizeCleaningReportFields({
 assert(canonTowels.serviettesPropresRangees === true, 'canonicalize serviettes sans checkbox');
 assert(canonTowels.damages === '', 'canonicalize vide damages');
 
-console.log('OK — compte-rendu / hasDamage / agents / effectué auto / zones / polish fiche');
+assert(cleaningCalendarTone(null) === null, 'tone null sans rapport');
+assert(cleaningCalendarTone(withPhoto) === 'issue', 'ANOMALIE → issue');
+assert(
+  cleaningCalendarTone({ ...legacyZones, status: 'PRÉVU' }) === 'planned',
+  'PRÉVU → planned'
+);
+assert(cleaningCalendarTone(legacyZones) === 'ok', 'EFFECTUÉ propre → ok');
+const effectueIssue = normalizeCleaningReport({
+  ...legacyZones,
+  checkCuisine: 'PAS_OK',
+  feedback: 'Cuisine Pas OK : plaque sale, à reprendre avant prochain client.',
+});
+assert(effectuéMériteAffichageAlerte(effectueIssue) === true, 'PAS_OK mérite alerte');
+assert(cleaningCalendarTone(effectueIssue) === 'issue', 'EFFECTUÉ + PAS_OK → issue');
+assert(
+  cleaningCalendarTone({ ...legacyZones, status: 'REPORTÉ' }) === 'postponed',
+  'REPORTÉ → postponed'
+);
+
+console.log('OK — compte-rendu / zones / polish / calendrier tone');
