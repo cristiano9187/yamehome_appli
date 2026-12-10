@@ -8,6 +8,7 @@ import {
   legacyDamagesDisplayNote,
   effectuéSignaleUnSouciTextuel,
 } from '../src/cleaningReportUtils';
+import { buildCleaningAgentOptions } from '../src/constants';
 
 function assert(cond, msg) {
   if (!cond) {
@@ -82,4 +83,36 @@ const overlapped = normalizeCleaningReport({
 });
 assert(legacyDamagesDisplayNote(overlapped) === '', 'pas de doublon si damages déjà dans feedback');
 
-console.log('OK — compte-rendu unifié / hasDamage / legacy damages');
+const opts = buildCleaningAgentOptions(
+  [
+    {
+      email: 'gardien@yamehome.com',
+      role: 'agent',
+      keyboxGuardOnly: true,
+    },
+    {
+      email: 'ops@yamehome.com',
+      role: 'agent',
+      linkedEmployeeId: 'emp1',
+      canCreateTickets: true,
+    },
+    {
+      email: 'admin@yamehome.com',
+      role: 'admin',
+    },
+  ],
+  new Map([['emp1', 'Alice Ops']]),
+  (email) => (email || '').toLowerCase() === 'admin@yamehome.com'
+);
+assert(opts.every((o) => o.email !== 'gardien@yamehome.com'), 'exclut gardien keybox');
+assert(opts.some((o) => o.label === 'Alice Ops'), 'label employé lié');
+assert(opts.length >= 2, 'pool agents non vide');
+
+const emptyFallback = buildCleaningAgentOptions(
+  [{ email: 'seul@yamehome.com', role: 'agent', keyboxGuardOnly: true }],
+  new Map(),
+  () => false
+);
+assert(emptyFallback.length === 0, 'aucun option si seulement gardiens → UI saisie libre');
+
+console.log('OK — compte-rendu unifié / hasDamage / legacy damages / sélecteurs agents');

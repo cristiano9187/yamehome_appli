@@ -30,8 +30,8 @@ import {
   waitForPendingWrites
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { TARIFS, PAYMENT_METHODS, PAYMENT_METHODS_BASE, MOBILE_PAYMENT_METHOD_OPTIONS, HOSTS, getHostsForApartment, getRateForApartment, formatCurrency, SITES, SITE_MAPPING, isOnduleurNonConcerne, canSeeCostsMenu, canSeeObligationsRail, canUseKeybox, isKeyboxGuardOnly, canAccessCaisse, canSeeTickets } from './constants';
-import { ReceiptData, ReceiptStaySegment, CleaningReport, Payment, UserProfile, AuthorizedEmail, BlockedDate, Prospect, ClientProfile, ClientProfileSeed, AgentProfile, Ticket } from './types';
+import { TARIFS, PAYMENT_METHODS, PAYMENT_METHODS_BASE, MOBILE_PAYMENT_METHOD_OPTIONS, HOSTS, getHostsForApartment, getRateForApartment, formatCurrency, SITES, SITE_MAPPING, isOnduleurNonConcerne, canSeeCostsMenu, canSeeObligationsRail, canUseKeybox, isKeyboxGuardOnly, canAccessCaisse, canSeeTickets, buildCleaningAgentOptions } from './constants';
+import { ReceiptData, ReceiptStaySegment, CleaningReport, Payment, UserProfile, AuthorizedEmail, BlockedDate, Prospect, ClientProfile, ClientProfileSeed, AgentProfile, Ticket, Employee } from './types';
 import {
   defaultCleaningChecklist,
   normalizeCleaningReport,
@@ -407,6 +407,16 @@ export default function App() {
     ...defaultCleaningChecklist,
     createdAt: new Date().toISOString()
   });
+  const [cleaningAuthEmails, setCleaningAuthEmails] = useState<AuthorizedEmail[]>([]);
+  const [cleaningEmployees, setCleaningEmployees] = useState<Employee[]>([]);
+
+  const cleaningAgentOptions = useMemo(() => {
+    const employeesById = new Map<string, string>();
+    for (const e of cleaningEmployees) {
+      if (e.id) employeesById.set(e.id, e.name);
+    }
+    return buildCleaningAgentOptions(cleaningAuthEmails, employeesById, isMainAdminEmail);
+  }, [cleaningAuthEmails, cleaningEmployees]);
 
   // Chambres sans onduleur / anti-délestage (Gallaghers) : ne pas conserver d’ancienne saisie backup
   useEffect(() => {
@@ -417,6 +427,32 @@ export default function App() {
       return { ...prev, backupOnduleurFonctionne: '', backupBatterieBarres: null };
     });
   }, [isCleaningMode, isCleaningReadOnly, cleaningReport.calendarSlug]);
+
+  /** Liste agents contrôle logement = même pool que destinataires tickets. */
+  useEffect(() => {
+    if (!isCleaningMode || !user) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [authSnap, empSnap] = await Promise.all([
+          getDocs(collection(db, 'authorized_emails')),
+          getDocs(collection(db, 'employees')),
+        ]);
+        if (cancelled) return;
+        setCleaningAuthEmails(
+          authSnap.docs.map((d) => ({ id: d.id, ...(d.data() as AuthorizedEmail) }))
+        );
+        setCleaningEmployees(
+          empSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Employee, 'id'>) }))
+        );
+      } catch (e) {
+        console.warn('[controle] chargement liste agents', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isCleaningMode, user]);
 
   // --- AUTH ---
   useEffect(() => {
@@ -2261,30 +2297,86 @@ export default function App() {
               <div className="space-y-6">
                 <div className="space-y-3">
                   <p className="text-[10px] text-gray-500 font-black uppercase tracking-widest">Deux agents requis pour valider le rapport</p>
-                  <div>
-                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
-                    <input 
-                      disabled={isCleaningReadOnly} 
-                      type="text" 
-                      name="agentEtape1" 
-                      className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Nom de l'agent terrain" 
-                      value={cleaningReport.agentEtape1} 
-                      onChange={handleCleaningChange} 
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
-                    <input 
-                      disabled={isCleaningReadOnly} 
-                      type="text" 
-                      name="agentEtape2" 
-                      className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50" 
-                      placeholder="Nom du contrôle qualité" 
-                      value={cleaningReport.agentEtape2} 
-                      onChange={handleCleaningChange} 
-                    />
-                  </div>
+                  {cleaningAgentOptions.length > 0 ? (
+                    <>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
+                        <select
+                          disabled={isCleaningReadOnly}
+                          name="agentEtape1"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none"
+                          value={cleaningReport.agentEtape1}
+                          onChange={handleCleaningChange}
+                        >
+                          <option value="">— Choisir —</option>
+                          {cleaningReport.agentEtape1 &&
+                            !cleaningAgentOptions.some((o) => o.label === cleaningReport.agentEtape1) && (
+                              <option value={cleaningReport.agentEtape1}>
+                                {cleaningReport.agentEtape1} (historique)
+                              </option>
+                            )}
+                          {cleaningAgentOptions.map((o) => (
+                            <option key={`t-${o.email}`} value={o.label}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
+                        <select
+                          disabled={isCleaningReadOnly}
+                          name="agentEtape2"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50 appearance-none"
+                          value={cleaningReport.agentEtape2}
+                          onChange={handleCleaningChange}
+                        >
+                          <option value="">— Choisir —</option>
+                          {cleaningReport.agentEtape2 &&
+                            !cleaningAgentOptions.some((o) => o.label === cleaningReport.agentEtape2) && (
+                              <option value={cleaningReport.agentEtape2}>
+                                {cleaningReport.agentEtape2} (historique)
+                              </option>
+                            )}
+                          {cleaningAgentOptions.map((o) => (
+                            <option key={`q-${o.email}`} value={o.label}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3 py-2">
+                        Liste équipe indisponible — saisie libre temporaire.
+                      </p>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Agent terrain</label>
+                        <input
+                          disabled={isCleaningReadOnly}
+                          type="text"
+                          name="agentEtape1"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50"
+                          placeholder="Nom de l'agent terrain"
+                          value={cleaningReport.agentEtape1}
+                          onChange={handleCleaningChange}
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-gray-400 font-black uppercase tracking-widest mb-2 block">Contrôle qualité</label>
+                        <input
+                          disabled={isCleaningReadOnly}
+                          type="text"
+                          name="agentEtape2"
+                          className="w-full bg-white border border-gray-200 rounded-xl p-4 text-sm outline-none focus:border-blue-500 transition-all disabled:bg-gray-50"
+                          placeholder="Nom du contrôle qualité"
+                          value={cleaningReport.agentEtape2}
+                          onChange={handleCleaningChange}
+                        />
+                      </div>
+                    </>
+                  )}
                 </div>
                 
                 <div>
