@@ -11,6 +11,11 @@ const {
   TEAM_WHATSAPP_NOTIFY_PHONE,
   buildCleaningDeepLink,
 } = require('./wahaClient');
+const {
+  meriteAlerteControle,
+  shouldNotifyCleaningControleAlert,
+  isAnomalieStatus,
+} = require('./cleaningAlertRules');
 
 function normalizeStatus(status) {
   return String(status || '')
@@ -19,17 +24,16 @@ function normalizeStatus(status) {
     .toUpperCase();
 }
 
-function isAnomalieStatus(status) {
-  return normalizeStatus(status) === 'ANOMALIE';
-}
-
 /**
- * Notifier uniquement au passage vers ANOMALIE (création directe ou transition).
+ * @deprecated Préférer shouldNotifyCleaningControleAlert(beforeData, afterData).
  * @param {unknown} beforeStatus
  * @param {unknown} afterStatus
  */
 function shouldNotifyCleaningAnomalie(beforeStatus, afterStatus) {
-  return isAnomalieStatus(afterStatus) && !isAnomalieStatus(beforeStatus);
+  return shouldNotifyCleaningControleAlert(
+    beforeStatus != null ? { status: beforeStatus } : undefined,
+    afterStatus != null ? { status: afterStatus } : undefined
+  );
 }
 
 /**
@@ -58,7 +62,7 @@ function buildCleaningAnomalieWhatsAppText(reportId, data) {
   });
 
   const lines = [
-    `⚠️ *YameHome — anomalie contrôle logement*`,
+    `⚠️ *YameHome — alerte contrôle logement*`,
     ``,
     `*${slug}* · ${date}`,
     `Reçu lié : ${menageId}`,
@@ -80,7 +84,8 @@ function buildCleaningAnomalieWhatsAppText(reportId, data) {
  * @param {object} opts
  * @param {string} opts.reportId
  * @param {Record<string, unknown>} opts.data
- * @param {unknown} [opts.beforeStatus]
+ * @param {Record<string, unknown>} [opts.beforeData]
+ * @param {unknown} [opts.beforeStatus] — rétrocompat tests ; ignoré si beforeData fourni
  * @param {string} [opts.wahaBaseUrl]
  * @param {string} [opts.wahaApiKey]
  * @param {string} [opts.toPhone]
@@ -90,6 +95,7 @@ async function sendCleaningAnomalieWhatsApp(opts) {
   const {
     reportId,
     data,
+    beforeData,
     beforeStatus,
     wahaBaseUrl,
     wahaApiKey,
@@ -97,17 +103,26 @@ async function sendCleaningAnomalieWhatsApp(opts) {
     dryRun = false,
   } = opts || {};
 
+  const resolvedBefore =
+    beforeData !== undefined
+      ? beforeData
+      : beforeStatus !== undefined
+        ? { status: beforeStatus }
+        : undefined;
+
   const afterStatus = data && data.status;
-  if (!shouldNotifyCleaningAnomalie(beforeStatus, afterStatus)) {
+  if (!shouldNotifyCleaningControleAlert(resolvedBefore, data)) {
     logger.info(
-      `[cleaningWhatsApp] skip report=${reportId || '?'} before=${normalizeStatus(beforeStatus) || '—'} after=${normalizeStatus(afterStatus) || '—'}`
+      `[cleaningWhatsApp] skip report=${reportId || '?'} beforeAlert=${meriteAlerteControle(resolvedBefore)} afterAlert=${meriteAlerteControle(data)} beforeStatus=${normalizeStatus(resolvedBefore && resolvedBefore.status) || '—'} afterStatus=${normalizeStatus(afterStatus) || '—'}`
     );
     return {
       ok: true,
       skipped: true,
-      reason: 'not_anomalie_transition',
-      beforeStatus: normalizeStatus(beforeStatus) || null,
+      reason: 'not_controle_alert_transition',
+      beforeStatus: normalizeStatus(resolvedBefore && resolvedBefore.status) || null,
       afterStatus: normalizeStatus(afterStatus) || null,
+      beforeAlert: meriteAlerteControle(resolvedBefore),
+      afterAlert: meriteAlerteControle(data),
     };
   }
 
@@ -139,6 +154,7 @@ module.exports = {
   sendCleaningAnomalieWhatsApp,
   buildCleaningAnomalieWhatsAppText,
   shouldNotifyCleaningAnomalie,
-  isAnomalieStatus,
+  shouldNotifyCleaningControleAlert,
+  meriteAlerteControle,
   normalizeStatus,
 };

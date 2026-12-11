@@ -496,8 +496,8 @@ exports.onReceiptCreatedSendWhatsApp = onDocumentCreated(
 );
 
 /**
- * WhatsApp équipe quand un rapport contrôle logement passe en ANOMALIE
- * (création directe ou transition PRÉVU/EFFECTUÉ/… → ANOMALIE).
+ * WhatsApp équipe quand un rapport contrôle devient « alerte » (orange planning) :
+ * ANOMALIE ou EFFECTUÉ avec meriteAlerteControle — transition faux → vrai uniquement.
  */
 exports.onCleaningAnomalieSendWhatsApp = onDocumentWritten(
   {
@@ -513,9 +513,7 @@ exports.onCleaningAnomalieSendWhatsApp = onDocumentWritten(
       return;
     }
     const data = afterSnap.data() || {};
-    const beforeStatus = event.data?.before?.exists
-      ? event.data.before.data()?.status
-      : undefined;
+    const beforeData = event.data?.before?.exists ? event.data.before.data() : undefined;
 
     logger.info(
       `[cleaningWhatsApp] écriture cleaning_reports/${reportId || '?'} status=${data.status || '—'}`
@@ -537,7 +535,7 @@ exports.onCleaningAnomalieSendWhatsApp = onDocumentWritten(
       const result = await sendCleaningAnomalieWhatsApp({
         reportId,
         data,
-        beforeStatus,
+        beforeData,
         wahaBaseUrl: WAHA_SEND_BASE_URL,
         wahaApiKey: wahaKey,
       });

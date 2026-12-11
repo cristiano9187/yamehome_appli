@@ -43,6 +43,7 @@ import {
   buildCleaningSlotsMap,
   cleaningSlotKey,
   isCleaningStatusAnnulé,
+  effectuéMériteAffichageAlerte,
   statusForCleaningSubmit,
   zonesHasPasOk,
 } from './cleaningReportUtils';
@@ -1166,8 +1167,9 @@ export default function App() {
         setAlertMessage(
           finalStatus === 'ANNULÉ'
             ? 'Planning effacé !'
-            : finalStatus === 'ANOMALIE'
-              ? 'Anomalie enregistrée — l’équipe est notifiée sur WhatsApp.'
+            : finalStatus === 'ANOMALIE' ||
+                (finalStatus === 'EFFECTUÉ' && effectuéMériteAffichageAlerte(reportToValidate))
+              ? 'Alerte enregistrée — l’équipe est notifiée sur WhatsApp.'
               : finalStatus === 'PRÉVU'
                 ? 'Planification confirmée !'
                 : 'Rapport enregistré !'
