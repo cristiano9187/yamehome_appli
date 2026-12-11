@@ -108,7 +108,28 @@ export function canonicalizeCleaningReportFields(r: CleaningReport): CleaningRep
     ...r,
     calendarSlug: String(r.calendarSlug ?? '').trim(),
     dateIntervention: di,
+    hasDamage: Boolean(r.hasDamage),
+    // Nouveau modèle : un seul compte-rendu. On n’écrit plus de récit dans `damages`.
+    damages: '',
+    // Checkbox « rangées » retirée de l’UI — on conserve le champ pour l’historique.
+    serviettesPropresRangees:
+      r.nombreServiettes != null && !Number.isNaN(r.nombreServiettes) ? true : Boolean(r.serviettesPropresRangees),
   };
+}
+
+/** Ancien champ casse à afficher s’il n’est pas déjà repris dans le compte-rendu. */
+export function legacyDamagesDisplayNote(r: Pick<CleaningReport, 'feedback' | 'damages'>): string {
+  const d = String(r.damages || '').trim();
+  if (!d) return '';
+  const fb = String(r.feedback || '').trim();
+  if (fb && fb.includes(d)) return '';
+  return d;
+}
+
+function resolveHasDamage(raw: Record<string, unknown>, damages: string): boolean {
+  if (raw.hasDamage === true || raw.hasDamage === 'true' || raw.hasDamage === 1) return true;
+  if (raw.hasDamage === false || raw.hasDamage === 'false' || raw.hasDamage === 0) return false;
+  return damages.trim().length >= 2;
 }
 
 /**
@@ -167,11 +188,51 @@ export const defaultCleaningChecklist: Pick<
   backupBatterieBarres: null,
   nombreServiettes: null,
   serviettesPropresRangees: false,
-  checkEntreeSalon: false,
-  checkCuisine: false,
-  checkChambres: false,
-  checkSdb: false
+  checkEntreeSalon: '',
+  checkCuisine: '',
+  checkChambres: '',
+  checkSdb: ''
 };
+
+/** Guide fixe (1–2 phrases) au-dessus des zones — détail par pièce plus tard. */
+export const CLEANING_ZONES_GUIDE =
+  'Parcourez chaque pièce : propreté, odeurs, objets cassés ou manquants, linge et accès. Indiquez OK ou Pas OK — rien n’est pré-coché.';
+
+export const CLEANING_ZONE_FIELDS = [
+  ['checkEntreeSalon', 'Entrée & salon'],
+  ['checkCuisine', 'Cuisine'],
+  ['checkChambres', 'Chambres'],
+  ['checkSdb', 'Salle de bain'],
+] as const;
+
+export type CleaningZoneField = (typeof CLEANING_ZONE_FIELDS)[number][0];
+export type CleaningZoneValue = '' | 'OK' | 'PAS_OK';
+
+/** Migration douce depuis les anciens booléens / nouvelles valeurs. */
+export function normalizeZoneValue(raw: unknown): CleaningZoneValue {
+  if (raw === 'OK' || raw === 'PAS_OK') return raw;
+  if (raw === true || raw === 'true' || raw === 1 || raw === 'OUI') return 'OK';
+  if (raw === 'NON' || raw === 'PAS OK') return 'PAS_OK';
+  // false / absent / autre → non renseigné (ne pas pré-cocher Pas OK)
+  return '';
+}
+
+export function zonesAllAnswered(r: Pick<
+  CleaningReport,
+  'checkEntreeSalon' | 'checkCuisine' | 'checkChambres' | 'checkSdb'
+>): boolean {
+  return CLEANING_ZONE_FIELDS.every(([key]) => {
+    const v = r[key];
+    return v === 'OK' || v === 'PAS_OK';
+  });
+}
+
+export function zonesHasPasOk(r: Pick<
+  CleaningReport,
+  'checkEntreeSalon' | 'checkCuisine' | 'checkChambres' | 'checkSdb'
+>): boolean {
+  return CLEANING_ZONE_FIELDS.some(([key]) => r[key] === 'PAS_OK');
+}
 
 function asBool(v: unknown): boolean {
   return v === true || v === 'true' || v === 1;
@@ -210,6 +271,7 @@ export function normalizeCleaningReport(raw: Record<string, unknown>): CleaningR
     status: (rest.status as CleaningReport['status']) || 'PRÉVU',
     feedback: String(rest.feedback ?? ''),
     damages: String(rest.damages ?? ''),
+    hasDamage: resolveHasDamage(rest, String(rest.damages ?? '')),
     kwhCompteurPrepaye: (() => {
       if (k === '' || k == null) return null;
       if (typeof k === 'number' && !Number.isNaN(k)) return k;
@@ -236,19 +298,38 @@ export function normalizeCleaningReport(raw: Record<string, unknown>): CleaningR
       return Number.isNaN(num) ? null : Math.max(0, num);
     })(),
     serviettesPropresRangees: asBool(rest.serviettesPropresRangees),
-    checkEntreeSalon: asBool(rest.checkEntreeSalon),
-    checkCuisine: asBool(rest.checkCuisine),
-    checkChambres: asBool(rest.checkChambres),
-    checkSdb: asBool(rest.checkSdb),
+    checkEntreeSalon: normalizeZoneValue(rest.checkEntreeSalon),
+    checkCuisine: normalizeZoneValue(rest.checkCuisine),
+    checkChambres: normalizeZoneValue(rest.checkChambres),
+    checkSdb: normalizeZoneValue(rest.checkSdb),
+    photoUrl: typeof rest.photoUrl === 'string' && rest.photoUrl.trim() ? rest.photoUrl.trim() : undefined,
+    photoStoragePath:
+      typeof rest.photoStoragePath === 'string' && rest.photoStoragePath.trim()
+        ? rest.photoStoragePath.trim()
+        : undefined,
     createdAt: String(rest.createdAt ?? new Date().toISOString())
   };
+}
+
+/**
+ * Statut persisté à l’enregistrement.
+ * - planification → PRÉVU
+ * - validation → ANOMALIE / REPORTÉ / ANNULÉ inchangés ; sinon **EFFECTUÉ** (plus choisi à la main).
+ */
+export function statusForCleaningSubmit(
+  current: CleaningReport['status'],
+  mode: 'planning' | 'validate'
+): CleaningReport['status'] {
+  if (mode === 'planning') return 'PRÉVU';
+  if (current === 'ANOMALIE' || current === 'REPORTÉ' || current === 'ANNULÉ') return current;
+  return 'EFFECTUÉ';
 }
 
 export function validateCleaningReportForSubmit(r: CleaningReport): string | null {
   if (r.status === 'PRÉVU' || r.status === 'ANNULÉ') return null;
 
   if (!r.agentEtape1?.trim() || !r.agentEtape2?.trim()) {
-    return "Les noms des deux agents (étape 1 et étape 2) sont requis pour ce type de rapport.";
+    return 'Les noms Agent terrain et Contrôle qualité sont requis pour ce type de rapport.';
   }
 
   if (r.status === 'REPORTÉ') {
@@ -284,8 +365,8 @@ export function validateCleaningReportForSubmit(r: CleaningReport): string | nul
     if (r.nombreServiettes == null || Number.isNaN(r.nombreServiettes) || r.nombreServiettes < 0) {
       return 'Indiquez le nombre de serviettes propres mises en place (entier ≥ 0).';
     }
-    if (!r.checkEntreeSalon || !r.checkCuisine || !r.checkChambres || !r.checkSdb) {
-      return 'Cochez toutes les zones vérifiées (entrée/salon, cuisine, chambres, salle de bain).';
+    if (!zonesAllAnswered(r)) {
+      return 'Indiquez OK ou Pas OK pour chaque zone (entrée/salon, cuisine, chambres, salle de bain).';
     }
     if (r.feedback.trim().length < 30) {
       return "Le compte-rendu doit faire au moins 30 caractères (décrivez l'état réel du logement).";
@@ -307,9 +388,29 @@ export function effectuéMériteAffichageAlerte(r: CleaningReport): boolean {
   if (effectuéSignaleUnSouciTextuel(r)) return true;
   if (r.eau === 'NON' || r.courant === 'NON' || r.internet === 'NON') return true;
   if (!isOnduleurNonConcerne(r.calendarSlug) && r.backupOnduleurFonctionne === 'NON') return true;
-  if (!r.serviettesPropresRangees) return true;
+  if (zonesHasPasOk(r)) return true;
   if (!isOnduleurNonConcerne(r.calendarSlug) && r.backupBatterieBarres === 1) return true;
   return false;
+}
+
+/** Ton calendrier Contrôle — partagé desktop / mobile (orange #ec7f54 = anomalie / attention). */
+export type CleaningCalendarTone = 'planned' | 'ok' | 'issue' | 'postponed';
+
+/**
+ * Couleur du carreau calendrier pour un rapport affiché.
+ * `null` = pas de rapport (jour calculé « à faire » → traité comme planned côté UI).
+ */
+export function cleaningCalendarTone(
+  r: CleaningReport | null | undefined
+): CleaningCalendarTone | null {
+  if (!r) return null;
+  if (r.status === 'REPORTÉ') return 'postponed';
+  if (r.status === 'PRÉVU') return 'planned';
+  if (r.status === 'ANOMALIE') return 'issue';
+  if (r.status === 'EFFECTUÉ') {
+    return effectuéMériteAffichageAlerte(r) ? 'issue' : 'ok';
+  }
+  return null;
 }
 
 /**
@@ -318,7 +419,7 @@ export function effectuéMériteAffichageAlerte(r: CleaningReport): boolean {
  */
 export function effectuéSignaleUnSouciTextuel(r: CleaningReport): boolean {
   if (r.status !== 'EFFECTUÉ') return false;
-  if ((r.damages || '').trim().length >= 2) return true;
+  if (r.hasDamage || (r.damages || '').trim().length >= 2) return true;
   let t = (r.feedback || '').trim();
   if (t.length < 4) return false;
   t = t

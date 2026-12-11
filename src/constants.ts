@@ -1,7 +1,96 @@
-import { AuthorizedEmail, CaisseId, TarifMap, UserProfile } from './types';
+import { AuthorizedEmail, CaisseId, Employee, TarifMap, UserProfile } from './types';
 
 /** Ne pas ouvrir la vue Coûts via le seul rôle admin ; droits via bouton « Vue Coûts » (sauf super-admins). */
 export const FINANCE_COSTS_OPT_OUT_EMAILS = new Set(['yamehome.yaounde@gmail.com']);
+
+/**
+ * Comptes partagés réception / site (pas une personne) — exclus des listes Agent terrain / Contrôle qualité.
+ * Inclut yamehome.yaounde et variantes local-part (réception, accueil, yaounde).
+ */
+export const CLEANING_AGENT_EXCLUDED_EMAILS = new Set(['yamehome.yaounde@gmail.com']);
+
+/**
+ * Libellés propres pour usernames collés (sélecteurs Agent / CQ uniquement).
+ * Ex. djanitonag → « Djani Tonag » (on garde la personne, on soigne l’affichage).
+ */
+export const CLEANING_AGENT_DISPLAY_LABELS: Record<string, string> = {
+  djanitonag: 'Djani Tonag',
+};
+
+export function isReceptionSharedAccount(email?: string | null): boolean {
+  const e = (email || '').toLowerCase().trim();
+  if (!e) return false;
+  if (CLEANING_AGENT_EXCLUDED_EMAILS.has(e)) return true;
+  if (FINANCE_COSTS_OPT_OUT_EMAILS.has(e)) return true;
+  const local = e.split('@')[0] || '';
+  if (local === 'yamehome.yaounde' || local === 'yamehome.reception' || local === 'yamehome.accueil') {
+    return true;
+  }
+  // Variantes : yamehome-reception@…, yamehome_accueil@…, yamehome.yaounde+ops@…
+  if (/^yamehome([._+-]?(yaounde|reception|accueil|recep))/.test(local)) return true;
+  return false;
+}
+
+function normalizeCleaningAgentLabel(label: string): string {
+  return label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleaningAgentEmailLocalPart(email?: string | null): string {
+  return ((email || '').toLowerCase().trim().split('@')[0] || '').split('+')[0];
+}
+
+/**
+ * Username technique avec chiffres en fin (ex. zebazesteve948).
+ * Les vrais noms avec espaces (ex. « Zebaze steve ») ne matchent pas.
+ */
+export function isUsernameStyleWithTrailingDigits(value?: string | null): boolean {
+  const v = (value || '').trim();
+  if (!v) return false;
+  if (/\s/.test(v)) return false;
+  // Au moins une lettre (ou séparateur username) puis un ou plusieurs chiffres en fin
+  return /^[a-z0-9._+-]*[a-z._+-]\d+$/i.test(v);
+}
+
+/**
+ * Identité à exclure des sélecteurs Agent terrain / Contrôle qualité :
+ * réception + username+chiffres (zebazesteve948). Conserve « Zebaze steve » / Djani.
+ */
+export function isExcludedCleaningAgentOption(
+  email?: string | null,
+  label?: string | null
+): boolean {
+  if (isReceptionSharedAccount(email)) return true;
+
+  const local = cleaningAgentEmailLocalPart(email);
+  const labelKey = normalizeCleaningAgentLabel(label || '');
+  const compactLabel = labelKey.replace(/\s+/g, '');
+
+  // Heuristique sur le libellé affiché (conserve « Zebaze steve »)
+  if (isUsernameStyleWithTrailingDigits(label)) return true;
+  // Si le libellé n’est que le local-part e-mail, appliquer aussi sur l’e-mail
+  if (labelKey && (labelKey === local || compactLabel === local) && isUsernameStyleWithTrailingDigits(local)) {
+    return true;
+  }
+  // Sans libellé exploitable : juger le local-part seul
+  if (!labelKey && isUsernameStyleWithTrailingDigits(local)) return true;
+
+  return false;
+}
+
+/** Remplace un username collé par un libellé personne (ex. djanitonag → Djani Tonag). */
+export function prettyCleaningAgentLabel(email?: string | null, label?: string | null): string {
+  const trimmed = (label || '').trim();
+  const local = cleaningAgentEmailLocalPart(email);
+  const compact = normalizeCleaningAgentLabel(trimmed).replace(/\s+/g, '');
+  if (local && CLEANING_AGENT_DISPLAY_LABELS[local]) return CLEANING_AGENT_DISPLAY_LABELS[local];
+  if (compact && CLEANING_AGENT_DISPLAY_LABELS[compact]) return CLEANING_AGENT_DISPLAY_LABELS[compact];
+  return trimmed;
+}
 
 /** Qui voit le menu Coûts & marges (aligné sur firestore.rules `canAccessFinance`). */
 export function canSeeCostsMenu(
@@ -186,6 +275,96 @@ export function isTicketAssignableRow(
   if (row.canCreateTickets === true) return true;
   if (row.linkedEmployeeId) return true;
   return false;
+}
+
+/** Libellé affichable (employé lié sinon local-part email) — même règle que Tickets. */
+export function authorizedEmailDisplayLabel(
+  a: Pick<AuthorizedEmail, 'email' | 'linkedEmployeeId'>,
+  employeesById: Map<string, string>
+): string {
+  const linked = a.linkedEmployeeId ? employeesById.get(a.linkedEmployeeId) : null;
+  if (linked) return linked;
+  return a.email.split('@')[0] || a.email;
+}
+
+/**
+ * Ligne whitelist proposée pour Agent terrain / Contrôle qualité.
+ * Plus large que les tickets : tout agent/admin hors gardien keybox et hors compte réception.
+ * (Un agent sans linkedEmployeeId / canCreateTickets était exclu du pool tickets → absents type Steve.)
+ */
+export function isCleaningAgentAssignableRow(
+  row: Pick<AuthorizedEmail, 'email' | 'role' | 'keyboxGuardOnly' | 'canCreateTickets' | 'linkedEmployeeId'>,
+  isMainAdminEmail: (email?: string | null) => boolean
+): boolean {
+  // Exclusion e-mail seule ici : un username lié à un vrai nom employé reste filtrable plus bas via le label.
+  if (isReceptionSharedAccount(row.email)) return false;
+  const local = cleaningAgentEmailLocalPart(row.email);
+  if (!row.linkedEmployeeId && isUsernameStyleWithTrailingDigits(local)) return false;
+  if (row.keyboxGuardOnly === true) return false;
+  if (isMainAdminEmail(row.email)) return true;
+  if (row.role === 'admin' || row.role === 'agent') return true;
+  // Filet de sécurité si rôle manquant mais flags tickets / employé lié
+  return isTicketAssignableRow(row, isMainAdminEmail);
+}
+
+/**
+ * Options Agent terrain / Contrôle qualité (contrôle logement).
+ * Source : whitelist `authorized_emails` (filtre cleaning) + employés actifs non déjà couverts.
+ * Dédup par employé lié puis par libellé normalisé (casse / accents) — corrige doublons type Edwige.
+ * Affiche des libellés propres (djanitonag → Djani Tonag) ; exclut username+chiffres (zebazesteve948).
+ */
+export function buildCleaningAgentOptions(
+  rows: AuthorizedEmail[],
+  employeesById: Map<string, string>,
+  isMainAdminEmail: (email?: string | null) => boolean,
+  employees: Pick<Employee, 'id' | 'name' | 'active'>[] = []
+): { email: string; label: string }[] {
+  const preferred = rows.filter((a) => isCleaningAgentAssignableRow(a, isMainAdminEmail));
+  const pool =
+    preferred.length > 0
+      ? preferred
+      : rows.filter((a) => {
+          if (a.keyboxGuardOnly === true) return false;
+          if (isReceptionSharedAccount(a.email)) return false;
+          const local = cleaningAgentEmailLocalPart(a.email);
+          if (!a.linkedEmployeeId && isUsernameStyleWithTrailingDigits(local)) return false;
+          return true;
+        });
+
+  const byEmployeeId = new Set<string>();
+  const byLabel = new Set<string>();
+  const out: { email: string; label: string }[] = [];
+
+  const pushUnique = (email: string, label: string, linkedEmployeeId?: string | null) => {
+    const raw = (label || '').trim();
+    if (!raw) return;
+    // Exclure sur le brut (zebazesteve948) avant pretty-print
+    if (isExcludedCleaningAgentOption(email, raw)) return;
+    const trimmed = prettyCleaningAgentLabel(email, raw);
+    if (!trimmed) return;
+    if (isExcludedCleaningAgentOption(email, trimmed)) return;
+    const labelKey = normalizeCleaningAgentLabel(trimmed);
+    if (!labelKey) return;
+    if (linkedEmployeeId && byEmployeeId.has(linkedEmployeeId)) return;
+    if (byLabel.has(labelKey)) return;
+    if (linkedEmployeeId) byEmployeeId.add(linkedEmployeeId);
+    byLabel.add(labelKey);
+    out.push({ email, label: trimmed });
+  };
+
+  for (const a of pool) {
+    const linkedId = a.linkedEmployeeId || null;
+    pushUnique(a.email, authorizedEmailDisplayLabel(a, employeesById), linkedId);
+  }
+
+  // Employés actifs absents de la whitelist (ex. Steve sans flags tickets / sans e-mail assignable).
+  for (const emp of employees) {
+    if (!emp?.id || !emp.active) continue;
+    if (byEmployeeId.has(emp.id)) continue;
+    pushUnique(`employee:${emp.id}`, emp.name, emp.id);
+  }
+
+  return out.sort((a, b) => a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
 }
 
 /** Changer un code, déposer des clés — tout agent/admin avec accès app (pas les gardiens). */

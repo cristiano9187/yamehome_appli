@@ -55,13 +55,14 @@ import {
 import { AptBadge, PhoneLinks } from '../utils/aptDisplay';
 import { sameContact } from '../utils/contactDirectory';
 import {
-  effectuéMériteAffichageAlerte,
+  cleaningCalendarTone,
   normalizeCleaningReport,
   normalizeCleaningDateIso,
   CLEANING_REPORT_SYNC_EVENT,
   buildCleaningSlotsMap,
   cleaningSlotKey,
   cleaningSlotKeyFromReport,
+  type CleaningCalendarTone,
 } from '../cleaningReportUtils';
 import { getReceiptSegments } from '../utils/receiptSegments';
 import {
@@ -231,6 +232,45 @@ const CLEANING_ISSUE_SURFACE = 'bg-[#ec7f54]/18 border-[#ec7f54] text-[#a9432c] 
 /** Rapport REPORTÉ — teinte indigo/bleu discret, distincte de l’orange anomalie */
 const CLEANING_POSTPONED_SURFACE =
   'bg-indigo-100/90 border-indigo-400/95 text-indigo-900 shadow-md border-2';
+
+/** Remplissage compact (matrice semaine mobile) — même palette que le desktop. */
+const CLEANING_TONE_MOBILE_FILL: Record<CleaningCalendarTone, string> = {
+  planned: 'bg-white border-2 border-blue-500',
+  ok: 'bg-green-500',
+  issue: 'bg-[#ec7f54]',
+  postponed: 'bg-indigo-500',
+};
+
+const CLEANING_TONE_DOT: Record<CleaningCalendarTone, string> = {
+  planned: 'bg-blue-500',
+  ok: 'bg-green-500',
+  issue: 'bg-[#ec7f54]',
+  postponed: 'bg-indigo-500',
+};
+
+const CLEANING_TONE_BADGE: Record<CleaningCalendarTone, string> = {
+  planned: 'text-[#2B4B8C] bg-blue-50 border-blue-100',
+  ok: 'text-green-800 bg-green-50 border-green-200',
+  issue: 'text-[#a9432c] bg-[#ec7f54]/15 border-[#ec7f54]/70',
+  postponed: 'text-indigo-900 bg-indigo-50 border-indigo-200',
+};
+
+const CLEANING_TONE_LABEL: Record<CleaningCalendarTone, string> = {
+  planned: 'Prévu',
+  ok: 'OK',
+  issue: 'Attention',
+  postponed: 'Reporté',
+};
+
+function resolveCleaningTone(
+  report: Parameters<typeof cleaningCalendarTone>[0],
+  hasCalculatedDay: boolean
+): CleaningCalendarTone | null {
+  const tone = cleaningCalendarTone(report);
+  if (tone) return tone;
+  if (hasCalculatedDay || report) return 'planned';
+  return null;
+}
 
 export default function CalendarView({ 
   onEdit, 
@@ -1563,7 +1603,7 @@ export default function CalendarView({
                   <>
                     <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-white border-2 border-blue-500" /> Prévu</span>
                     <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-green-500" /> OK</span>
-                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#ec7f54]" /> Attention</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#ec7f54] ring-1 ring-[#a9432c]/35" /> Attention / anomalie</span>
                     <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-indigo-500" /> Reporté</span>
                   </>
                 )}
@@ -1667,19 +1707,35 @@ export default function CalendarView({
                           prevKind === 'occupied' &&
                           prevShade !== null &&
                           prevShade !== shade;
+                        const weekSlot = cleaningSlotsMap.get(cleaningSlotKey(unit.slug, dateStr) || '');
+                        const weekCleaningBooking = cleaningBookingByCell.get(`${unit.slug}|${dateStr}`) ?? null;
+                        const weekTone =
+                          kind === 'cleaning'
+                            ? resolveCleaningTone(weekSlot?.displayReport ?? null, !!weekCleaningBooking)
+                            : null;
                         const cellClass =
                           kind === 'occupied'
                             ? getMobileOccupiedCellClass(unit.slug, date)
                             : kind === 'blocked'
                               ? 'bg-red-400'
-                              : kind === 'cleaning'
-                                ? 'bg-teal-500'
+                              : kind === 'cleaning' && weekTone
+                                ? CLEANING_TONE_MOBILE_FILL[weekTone]
                                 : 'bg-gray-100';
+                        const toneAria =
+                          weekTone === 'issue'
+                            ? ' attention'
+                            : weekTone === 'ok'
+                              ? ' ok'
+                              : weekTone === 'postponed'
+                                ? ' reporté'
+                                : weekTone === 'planned'
+                                  ? ' prévu'
+                                  : '';
                         return (
                           <button
                             key={`${unit.slug}-${dateStr}`}
                             type="button"
-                            aria-label={`${unit.shortName} ${dateStr} ${kind}${
+                            aria-label={`${unit.shortName} ${dateStr} ${kind}${toneAria}${
                               reservationHandoff ? ' (changement de réservation)' : ''
                             }`}
                             onClick={() => {
@@ -1747,10 +1803,21 @@ export default function CalendarView({
                     viewMode === 'cleaning' &&
                     !suppressed &&
                     (!!cleaningBooking || !!currentReport);
+                  const cleaningTone = isCleaningDay
+                    ? resolveCleaningTone(currentReport, !!cleaningBooking)
+                    : null;
                   const guestName = booking
                     ? `${booking.firstName || ''} ${booking.lastName || ''}`.trim()
                     : '';
                   const kind = getMobileCellKind(unit.slug, mobileDay);
+                  const listCardSurface =
+                    cleaningTone === 'issue'
+                      ? 'bg-[#ec7f54]/10 border-[#ec7f54]/55'
+                      : cleaningTone === 'ok'
+                        ? 'bg-green-50/80 border-green-200'
+                        : cleaningTone === 'postponed'
+                          ? 'bg-indigo-50/80 border-indigo-200'
+                          : 'bg-white border-gray-100';
 
                   return (
                     <button
@@ -1767,7 +1834,7 @@ export default function CalendarView({
                           onOpenCleaning(cleaningBooking?.receiptId || 'MANUAL', unit.slug, mobileDayStr);
                         }
                       }}
-                      className="relative w-full text-left bg-white border border-gray-100 rounded-2xl p-3.5 pl-4 shadow-sm touch-manipulation active:scale-[0.99] transition-transform overflow-hidden"
+                      className={`relative w-full text-left border rounded-2xl p-3.5 pl-4 shadow-sm touch-manipulation active:scale-[0.99] transition-transform overflow-hidden ${listCardSurface}`}
                     >
                       <span className={`absolute left-0 top-0 bottom-0 w-1.5 ${group.color}`} aria-hidden />
                       <div className="flex items-start justify-between gap-3">
@@ -1780,8 +1847,8 @@ export default function CalendarView({
                                   : 'bg-[#8FA3C9]'
                                 : kind === 'blocked'
                                   ? 'bg-red-400'
-                                  : kind === 'cleaning'
-                                    ? 'bg-teal-500'
+                                  : kind === 'cleaning' && cleaningTone
+                                    ? CLEANING_TONE_DOT[cleaningTone]
                                     : 'bg-gray-200'
                             }`}
                           />
@@ -1804,9 +1871,15 @@ export default function CalendarView({
                             <Lock size={12} /> Bloqué
                           </span>
                         )}
-                        {viewMode === 'cleaning' && isCleaningDay && (
-                          <span className="shrink-0 text-[10px] font-black uppercase tracking-widest text-[#2B4B8C] bg-blue-50 border border-blue-100 px-2 py-1 rounded-lg">
-                            {currentReport?.status || 'À faire'}
+                        {viewMode === 'cleaning' && isCleaningDay && cleaningTone && (
+                          <span
+                            className={`shrink-0 text-[10px] font-black uppercase tracking-widest border px-2 py-1 rounded-lg ${CLEANING_TONE_BADGE[cleaningTone]}`}
+                          >
+                            {currentReport?.status === 'ANOMALIE'
+                              ? 'Anomalie'
+                              : currentReport?.status === 'EFFECTUÉ' && cleaningTone === 'issue'
+                                ? 'Attention'
+                                : CLEANING_TONE_LABEL[cleaningTone]}
                           </span>
                         )}
                       </div>
@@ -2053,15 +2126,28 @@ export default function CalendarView({
                         )}
 
                         {viewMode === 'cleaning' && isCleaningDay && (() => {
-                          const showOrangeOnEffectué =
-                            currentReport?.status === 'EFFECTUÉ' &&
-                            effectuéMériteAffichageAlerte(currentReport);
+                          const deskTone = resolveCleaningTone(currentReport, isCalculatedCleaningDay);
+                          const showIssue = deskTone === 'issue';
                           const cellTitle =
-                            currentReport?.status === 'REPORTÉ'
+                            deskTone === 'postponed'
                               ? 'Contrôle reporté — consulter le compte-rendu pour la suite'
-                              : showOrangeOnEffectué
-                                ? "Effectué : point(s) d'attention (mesures, serviettes, texte) — surlignage discret"
+                              : showIssue
+                                ? currentReport?.status === 'ANOMALIE'
+                                  ? 'Anomalie signalée'
+                                  : "Effectué : point(s) d'attention — surlignage orange"
                                 : undefined;
+                          const surface =
+                            deskTone === 'ok'
+                              ? 'bg-green-100 border-green-500 text-green-600 shadow-md border-2'
+                              : deskTone === 'planned'
+                                ? 'bg-white border-blue-500 text-blue-600 shadow-md border-2'
+                                : deskTone === 'postponed'
+                                  ? CLEANING_POSTPONED_SURFACE
+                                  : deskTone === 'issue'
+                                    ? CLEANING_ISSUE_SURFACE
+                                    : isCalculatedCleaningDay
+                                      ? 'bg-white border-blue-500 text-blue-600 shadow-md border-2'
+                                      : 'bg-transparent border-gray-200 text-gray-300 opacity-20 hover:opacity-100 hover:bg-white hover:border-blue-300';
                           return (
                           <div 
                             onClick={(e) => {
@@ -2069,33 +2155,12 @@ export default function CalendarView({
                               onOpenCleaning(menageIdForCleaningOpen, unit.slug, dateStr);
                             }}
                             title={cellTitle}
-                            className={`absolute inset-x-px inset-y-3 rounded-lg flex items-center justify-center cursor-pointer transition-all hover:scale-110 border ${
-                              currentReport 
-                                ? currentReport.status === 'EFFECTUÉ' 
-                                    ? (showOrangeOnEffectué
-                                        ? CLEANING_ISSUE_SURFACE 
-                                        : 'bg-green-100 border-green-500 text-green-600 shadow-md border-2')
-                                    : currentReport.status === 'PRÉVU' ? 'bg-white border-blue-500 text-blue-600 shadow-md border-2' :
-                                    currentReport.status === 'REPORTÉ'
-                                      ? CLEANING_POSTPONED_SURFACE
-                                      : CLEANING_ISSUE_SURFACE
-                                : isCalculatedCleaningDay 
-                                  ? 'bg-white border-blue-500 text-blue-600 shadow-md border-2' 
-                                  : 'bg-transparent border-gray-200 text-gray-300 opacity-20 hover:opacity-100 hover:bg-white hover:border-blue-300'
-                            }`}
+                            className={`absolute inset-x-px inset-y-3 rounded-lg flex items-center justify-center cursor-pointer transition-all hover:scale-110 border ${surface}`}
                           >
                             <ClipboardCheck size={14} />
-                            {currentReport && (
+                            {deskTone && (
                               <div
-                                className={`absolute -top-1 -right-1 w-2 h-2 rounded-full animate-pulse ${
-                                  currentReport.status === 'EFFECTUÉ' && !showOrangeOnEffectué
-                                    ? 'bg-green-500'
-                                    : currentReport.status === 'PRÉVU'
-                                      ? 'bg-blue-500'
-                                      : currentReport.status === 'REPORTÉ'
-                                        ? 'bg-indigo-500'
-                                        : 'bg-[#ec7f54]'
-                                }`}
+                                className={`absolute -top-1 -right-1 w-2 h-2 rounded-full animate-pulse ${CLEANING_TONE_DOT[deskTone]}`}
                               />
                             )}
                           </div>

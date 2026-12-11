@@ -1,7 +1,12 @@
 import React, { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import CleaningFormPreview from './CleaningFormPreview.tsx';
 import './index.css';
+
+const isControlePreview =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('preview') === 'controle';
 
 interface ErrorBoundaryProps {
   children?: React.ReactNode;
@@ -45,8 +50,6 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
+    <ErrorBoundary>{isControlePreview ? <CleaningFormPreview /> : <App />}</ErrorBoundary>
   </StrictMode>,
 );

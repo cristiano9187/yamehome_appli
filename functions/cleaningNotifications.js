@@ -50,6 +50,11 @@ function buildCleaningAnomalieWhatsAppText(reportId, data) {
   if (feedback.length > 220) feedback = `${feedback.slice(0, 217)}…`;
   if (!feedback) feedback = '—';
   const damages = String(data.damages || '').trim().replace(/\s+/g, ' ');
+  const hasDamage =
+    data.hasDamage === true ||
+    data.hasDamage === 'true' ||
+    data.hasDamage === 1 ||
+    (!('hasDamage' in (data || {})) && damages.length >= 2);
   const link = buildCleaningDeepLink({
     menageId: menageId === '—' ? '' : menageId,
     calendarSlug: slug === '—' ? '' : slug,
@@ -62,10 +67,11 @@ function buildCleaningAnomalieWhatsAppText(reportId, data) {
     `*${slug}* · ${date}`,
     `Reçu lié : ${menageId}`,
     `Agents : ${agent1} / ${agent2}`,
+    `Dégât / casse : ${hasDamage ? 'oui' : 'non'}`,
     `Compte-rendu : ${feedback}`,
   ];
-  if (damages) {
-    lines.push(`Dégâts : ${damages.length > 160 ? `${damages.slice(0, 157)}…` : damages}`);
+  if (damages && !String(data.feedback || '').includes(damages)) {
+    lines.push(`Ancien champ casse : ${damages.length > 160 ? `${damages.slice(0, 157)}…` : damages}`);
   }
   lines.push(``, `Ouvrir le rapport :`, link);
   if (reportId) {

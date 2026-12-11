@@ -97,7 +97,14 @@ export interface CleaningReport {
   agentEtape1: string;
   agentEtape2: string;
   status: 'EFFECTUÉ' | 'ANOMALIE' | 'REPORTÉ' | 'PRÉVU' | 'ANNULÉ';
+  /** Compte-rendu unique (texte libre) — remplace l’ancienne paire observations + casse. */
   feedback: string;
+  /**
+   * Flag optionnel : un dégât / casse est signalé (détail dans `feedback`).
+   * L’ancien champ texte `damages` reste lu en affichage pour les rapports historiques.
+   */
+  hasDamage: boolean;
+  /** @deprecated legacy — détail casse séparé ; préférer `hasDamage` + `feedback`. */
   damages: string;
   /** kWh restants (compteur prépayé) — obligatoire pour EFFECTUÉ / ANOMALIE */
   kwhCompteurPrepaye: number | null;
@@ -115,10 +122,17 @@ export interface CleaningReport {
   backupBatterieBarres: 1 | 2 | 3 | null;
   nombreServiettes: number | null;
   serviettesPropresRangees: boolean;
-  checkEntreeSalon: boolean;
-  checkCuisine: boolean;
-  checkChambres: boolean;
-  checkSdb: boolean;
+  /**
+   * État par zone — `OK` | `PAS_OK` (vide = non renseigné).
+   * Anciens booléens : `true` → OK ; `false` / absent → vide (pas pré-coché).
+   */
+  checkEntreeSalon: '' | 'OK' | 'PAS_OK';
+  checkCuisine: '' | 'OK' | 'PAS_OK';
+  checkChambres: '' | 'OK' | 'PAS_OK';
+  checkSdb: '' | 'OK' | 'PAS_OK';
+  /** Photo optionnelle (dégât / zone Pas OK / anomalie). */
+  photoUrl?: string;
+  photoStoragePath?: string;
   createdAt: string;
 }
 
