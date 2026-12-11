@@ -42,6 +42,7 @@ import {
   buildCleaningSlotsMap,
   cleaningSlotKey,
   isCleaningStatusAnnulé,
+  effectuéMériteAffichageAlerte,
 } from './cleaningReportUtils';
 import { syncReservationPublicCalendar, deleteAllReservationEventsForReceipt } from './utils/publicCalendar';
 import {
@@ -1061,8 +1062,9 @@ export default function App() {
         setAlertMessage(
           cleaningReport.status === 'ANNULÉ'
             ? 'Planning effacé !'
-            : cleaningReport.status === 'ANOMALIE'
-              ? 'Anomalie enregistrée — l’équipe est notifiée sur WhatsApp.'
+            : cleaningReport.status === 'ANOMALIE' ||
+                (cleaningReport.status === 'EFFECTUÉ' && effectuéMériteAffichageAlerte(cleaningReport))
+              ? 'Alerte enregistrée — l’équipe est notifiée sur WhatsApp.'
               : 'Rapport enregistré !'
         );
       }, 100);

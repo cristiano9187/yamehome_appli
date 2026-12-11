@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Test local alerte WhatsApp anomalie contrôle logement.
+ * Test local alerte WhatsApp contrôle logement (règle orange planning).
  *
  *   node scripts/test-cleaning-whatsapp.js
  *   node scripts/test-cleaning-whatsapp.js --send
@@ -14,6 +14,8 @@ const {
   buildCleaningAnomalieWhatsAppText,
   sendCleaningAnomalieWhatsApp,
   shouldNotifyCleaningAnomalie,
+  shouldNotifyCleaningControleAlert,
+  meriteAlerteControle,
 } = require('../cleaningNotifications');
 const {
   phoneToWahaChatId,
@@ -34,6 +36,18 @@ const sample = {
   feedback:
     'Fuite sous l’évier cuisine, onduleur en panne, internet OK. Intervention plombier nécessaire avant prochain check-in.',
   damages: 'Joint évier endommagé',
+};
+
+const effectueAlertCourant = {
+  menageId: sample.menageId,
+  calendarSlug: 'modena-test',
+  dateIntervention: '2026-12-25',
+  status: 'EFFECTUÉ',
+  eau: 'OUI',
+  courant: 'NON',
+  internet: 'OUI',
+  serviettesPropresRangees: true,
+  feedback: 'Contrôle effectué, courant coupé au palier, clients prévenus par SMS.',
 };
 
 const reportId = `CR-${sample.menageId}-${sample.calendarSlug}-${sample.dateIntervention}`;
@@ -65,8 +79,31 @@ async function main() {
   assert(shouldNotifyCleaningAnomalie('PRÉVU', 'ANOMALIE') === true, 'transition PRÉVU→ANOMALIE');
   assert(shouldNotifyCleaningAnomalie(undefined, 'ANOMALIE') === true, 'création ANOMALIE');
   assert(shouldNotifyCleaningAnomalie('ANOMALIE', 'ANOMALIE') === false, 'pas de double notif');
-  assert(shouldNotifyCleaningAnomalie('PRÉVU', 'EFFECTUÉ') === false, 'pas de notif EFFECTUÉ');
   assert(shouldNotifyCleaningAnomalie('ANOMALIE', 'EFFECTUÉ') === false, 'sortie ANOMALIE');
+
+  assert(meriteAlerteControle(effectueAlertCourant) === true, 'EFFECTUÉ+courant NON mérite alerte');
+  assert(
+    shouldNotifyCleaningControleAlert({ status: 'PRÉVU' }, effectueAlertCourant) === true,
+    'PRÉVU→EFFECTUÉ alerte (courant NON) notifie'
+  );
+  assert(
+    shouldNotifyCleaningControleAlert(effectueAlertCourant, { ...effectueAlertCourant }) === false,
+    'EFFECTUÉ→EFFECTUÉ même alerte : pas de repeat'
+  );
+  assert(
+    shouldNotifyCleaningControleAlert(
+      { ...effectueAlertCourant, feedback: 'Ancien compte-rendu identique sauf typo mineure ici.' },
+      { ...effectueAlertCourant, feedback: 'Ancien compte-rendu identique sauf typo mineure là.' }
+    ) === false,
+    'EFFECTUÉ alerte : édition mineure sans nouveau signal'
+  );
+  assert(
+    shouldNotifyCleaningControleAlert(
+      { status: 'EFFECTUÉ', eau: 'OUI', courant: 'OUI', internet: 'OUI', serviettesPropresRangees: true },
+      { status: 'EFFECTUÉ', eau: 'OUI', courant: 'OUI', internet: 'OUI', serviettesPropresRangees: true }
+    ) === false,
+    'EFFECTUÉ OK : pas de notif'
+  );
 
   const link = buildCleaningDeepLink({
     menageId: sample.menageId,
@@ -87,22 +124,32 @@ async function main() {
   console.log(text);
   console.log('---------------');
 
-  assert(text.includes('anomalie contrôle logement'), 'titre message');
+  assert(text.includes('alerte contrôle logement'), 'titre message');
   assert(text.includes(link), 'lien dans message');
 
-  const skip = await sendCleaningAnomalieWhatsApp({
+  const skipEffectueOk = await sendCleaningAnomalieWhatsApp({
     reportId,
-    data: { ...sample, status: 'EFFECTUÉ' },
-    beforeStatus: 'PRÉVU',
+    data: {
+      ...sample,
+      status: 'EFFECTUÉ',
+      eau: 'OUI',
+      courant: 'OUI',
+      internet: 'OUI',
+      serviettesPropresRangees: true,
+      damages: '',
+      feedback:
+        'Visite terminée : logement propre, literie refaite, poubelles sorties, clés au coffre. Rien à signaler pour la prochaine arrivée.',
+    },
+    beforeData: { status: 'PRÉVU' },
     dryRun: true,
   });
-  assert(skip.skipped === true, 'skip EFFECTUÉ');
+  assert(skipEffectueOk.skipped === true, 'skip EFFECTUÉ sans alerte');
 
   if (!wantSend) {
     const dry = await sendCleaningAnomalieWhatsApp({
       reportId,
       data: sample,
-      beforeStatus: 'PRÉVU',
+      beforeData: { status: 'PRÉVU' },
       dryRun: true,
     });
     console.log('Résultat dry-run:', { ok: dry.ok, dryRun: dry.dryRun, skipped: dry.skipped || false });
@@ -119,7 +166,7 @@ async function main() {
   const result = await sendCleaningAnomalieWhatsApp({
     reportId,
     data: sample,
-    beforeStatus: 'PRÉVU',
+    beforeData: { status: 'PRÉVU' },
     wahaBaseUrl: WAHA_SEND_BASE_URL,
     wahaApiKey: key,
   });
