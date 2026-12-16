@@ -181,6 +181,14 @@ const MAIN_ADMIN_EMAILS = new Set(['christian.yamepi@gmail.com', 'cyamepi@gmail.
 const isMainAdminEmail = (email?: string | null) => MAIN_ADMIN_EMAILS.has((email || '').toLowerCase());
 const normalizeString = (value: string) => value.trim().toLowerCase();
 
+/** Quota gratuit épuisé, réseau ou service Firestore indisponible : ce n'est pas un refus d'accès. */
+function isTransientFirestoreError(error: unknown): boolean {
+  const code = String((error as { code?: unknown })?.code ?? '').toLowerCase();
+  if (/(resource-exhausted|unavailable|deadline-exceeded|aborted|internal|cancelled)/.test(code)) return true;
+  const msg = String((error as { message?: unknown })?.message ?? error ?? '').toLowerCase();
+  return /(quota|resource_exhausted|resource-exhausted|offline|unavailable|network|timeout|timed out)/.test(msg);
+}
+
 /** Slug physique pour un segment (unité unique implicite sinon calendrier sélectionné). */
 function resolveStaySegmentSlug(seg: ReceiptStaySegment): string {
   const ud = TARIFS[seg.apartmentName]?.units;
@@ -255,6 +263,9 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAuthReady, setIsAuthReady] = useState(false);
+  /** Erreur temporaire (quota Firestore, réseau) pendant la vérification d'accès — distincte du refus d'accès. */
+  const [authCheckError, setAuthCheckError] = useState<string | null>(null);
+  const [authRetryNonce, setAuthRetryNonce] = useState(0);
   const [prospectUiRequest, setProspectUiRequest] = useState<ProspectUiRequest | null>(null);
   const [view, setView] = useState<'form' | 'history' | 'calendar' | 'users' | 'prospects' | 'prepaidTokens' | 'technicians' | 'echeances' | 'costs' | 'caisse' | 'proInvoices' | 'maintenance' | 'keybox' | 'clients' | 'tickets'>('calendar');
   /** Directory CRM : seulement sur les vues qui en ont besoin (évite full listen au login). */
@@ -497,6 +508,7 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, async (u) => {
       console.log("Auth state changed:", u?.email);
       setUser(u);
+      setAuthCheckError(null);
       if (u) {
         try {
           const userEmail = u.email?.toLowerCase();
@@ -510,10 +522,19 @@ export default function App() {
           } catch (e) {
             console.error("Error fetching user doc:", e);
             handleFirestoreError(e, OperationType.GET, `users/${u.uid}`);
+            if (!isMainAdmin) {
+              setUserProfile(null);
+              setAuthCheckError(
+                isTransientFirestoreError(e)
+                  ? 'quota'
+                  : 'unknown'
+              );
+            }
             return;
           }
           
           let whiteData: AuthorizedEmail | null = null;
+          let whitelistCheckFailed = false;
           if (userEmail) {
             try {
               const q = query(collection(db, 'authorized_emails'), where('email', '==', userEmail));
@@ -521,9 +542,16 @@ export default function App() {
               whiteData = !whiteSnap.empty ? whiteSnap.docs[0]?.data() as AuthorizedEmail : null;
             } catch (e) {
               console.error("Error fetching whitelist:", e);
-              // Don't block the whole app if whitelist fetch fails, just log it
-              // handleFirestoreError(e, OperationType.GET, 'authorized_emails');
+              whitelistCheckFailed = true;
             }
+          }
+
+          const alreadyApproved = !!(snap && snap.exists() && (snap.data() as UserProfile).isApproved);
+          if (whitelistCheckFailed && !isMainAdmin && !alreadyApproved) {
+            // Impossible de savoir si l'email est autorisé (quota Firestore, réseau…) : ne pas afficher « Accès refusé ».
+            setUserProfile(null);
+            setAuthCheckError('quota');
+            return;
           }
 
           if (snap && snap.exists()) {
@@ -624,6 +652,10 @@ export default function App() {
           }
         } catch (error) {
           console.error("Auth profile general error:", error);
+          if (!isMainAdminEmail(u.email)) {
+            setUserProfile(null);
+            setAuthCheckError(isTransientFirestoreError(error) ? 'quota' : 'unknown');
+          }
         } finally {
           setIsAuthReady(true);
           console.log("Auth ready set to true in finally");
@@ -634,7 +666,7 @@ export default function App() {
       }
     });
     return unsubscribe;
-  }, []);
+  }, [authRetryNonce]);
 
   // Badge tickets ouverts assignés à l'utilisateur connecté
   useEffect(() => {
@@ -2276,6 +2308,45 @@ export default function App() {
   }
 
   const isMainAdmin = isMainAdminEmail(user?.email);
+
+  if (user && !isMainAdmin && authCheckError) {
+    return (
+      <div className="min-h-screen bg-[#F5F5F4] flex items-center justify-center p-4 sm:p-6">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="bg-white p-8 sm:p-10 rounded-3xl shadow-xl border border-gray-100 w-full max-w-md text-center"
+        >
+          <div className="w-16 h-16 sm:w-20 sm:h-20 bg-amber-50 text-amber-600 rounded-full flex items-center justify-center mx-auto mb-6 sm:mb-8">
+            <AlertCircle size={36} />
+          </div>
+          <h2 className="text-xl sm:text-2xl font-black text-[#141414] uppercase tracking-tighter mb-4">Service temporairement indisponible</h2>
+          <p className="text-sm text-gray-500 mb-8 leading-relaxed">
+            Impossible de vérifier votre accès pour le moment
+            {authCheckError === 'quota' ? ' (limite quotidienne de la base de données atteinte, retour à la normale vers 09:00 heure d\u2019Italie)' : ''}.
+            Votre compte <span className="font-bold text-gray-900">{user.email}</span> n&apos;est pas refusé. Réessayez dans quelques minutes.
+          </p>
+          <button
+            onClick={() => {
+              setAuthCheckError(null);
+              setIsAuthReady(false);
+              setAuthRetryNonce((n) => n + 1);
+            }}
+            className="w-full bg-[#2B4B8C] text-white font-black py-4 rounded-2xl uppercase tracking-widest transition-all hover:bg-[#243f75] flex items-center justify-center gap-3 mb-3"
+          >
+            Réessayer
+          </button>
+          <button
+            onClick={handleLogout}
+            className="w-full bg-gray-100 text-gray-600 font-black py-4 rounded-2xl uppercase tracking-widest transition-all hover:bg-gray-200 flex items-center justify-center gap-3"
+          >
+            <LogOut size={18} />
+            Se déconnecter
+          </button>
+        </motion.div>
+      </div>
+    );
+  }
 
   if (user && !isMainAdmin && (!userProfile || !userProfile.isApproved)) {
     return (
