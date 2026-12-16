@@ -9,6 +9,7 @@
   "scripts": {
     "lint": "echo \"No lint configured\"",
     "test:prospect-whatsapp": "node scripts/test-prospect-whatsapp.js",
+    "test:receipt-lookup-cache": "node scripts/test-receipt-lookup-cache.js",
     "test:receipt-whatsapp": "node scripts/test-receipt-whatsapp.js",
     "test:cleaning-whatsapp": "node scripts/test-cleaning-whatsapp.js",
     "test:ticket-whatsapp": "node scripts/test-ticket-whatsapp.js",
@@ -24,3 +25,4 @@
     "nodemailer": "^6.10.1"
   }
 }
+
