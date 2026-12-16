@@ -9,6 +9,7 @@
   "scripts": {
     "lint": "echo \"No lint configured\"",
     "test:prospect-whatsapp": "node scripts/test-prospect-whatsapp.js",
+    "test:calendar-occupancy-feed": "node scripts/test-calendar-occupancy-feed.js",
     "test:receipt-lookup-cache": "node scripts/test-receipt-lookup-cache.js",
     "test:receipt-whatsapp": "node scripts/test-receipt-whatsapp.js",
     "test:cleaning-whatsapp": "node scripts/test-cleaning-whatsapp.js",

@@ -26,6 +26,7 @@ const { detectNewCheckIns, sendCheckInValidatedEmail } = require('./checkInNotif
 const { notifyTicketAssignee, notifyTicketComment } = require('./ticketNotifications');
 const { handleWhatsAppProspectLookup } = require('./whatsappProspectLookup');
 const { handleWhatsAppProspectFeed } = require('./whatsappProspectFeed');
+const { handleCalendarOccupancyFeed } = require('./calendarOccupancyFeed');
 const { handleWhatsAppAdminNote } = require('./whatsappAdminNote');
 const { handleWhatsAppProspectContext } = require('./whatsappProspectContext');
 const { handleWhatsAppMediaProofExtract } = require('./whatsappMediaProofExtract');
@@ -217,6 +218,34 @@ exports.whatsappProspectFeed = onRequest(
     } catch (e) {
       logger.error('[whatsappProspectFeed] handler', e.message || e);
       res.status(500).json({ ok: false, error: 'internal' });
+    }
+  }
+);
+
+/**
+ * Occupancy feed (public_calendar) for the n8n WhatsApp agent, cached 5 min and shared by all chats.
+ * Same JSON array shape as the legacy `calendarFeed` service. See calendarOccupancyFeed.js.
+ */
+exports.calendarOccupancyFeed = onRequest(
+  {
+    region: REGION,
+    cors: true,
+    invoker: 'public',
+    maxInstances: 2,
+  },
+  async (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    try {
+      const result = await handleCalendarOccupancyFeed(db, req);
+      res.set('X-Calendar-Cache', result.cacheState);
+      res.status(result.status).json(result.body);
+    } catch (e) {
+      logger.error('[calendarOccupancyFeed] handler', e.message || e);
+      res.status(500).json({ error: 'calendar_feed_failed' });
     }
   }
 );
