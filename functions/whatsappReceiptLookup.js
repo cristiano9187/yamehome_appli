@@ -7,6 +7,7 @@
 
 const crypto = require('crypto');
 const { logger } = require('firebase-functions');
+const { createTtlCache } = require('./memoryTtlCache');
 const {
   digitsOnly,
   normalizeWaPhoneQuery,
@@ -17,6 +18,30 @@ const {
   toStayInfo,
   buildClientSummary,
 } = require('./whatsappReceiptLookupCore');
+
+/**
+ * Champs réellement utilisés par `sanitizeReceiptRow` — évite de rapatrier signature / pièces jointes
+ * (documents lourds = beaucoup d'unités de lecture sur la base Enterprise free tier).
+ */
+const RECEIPT_LOOKUP_FIELDS = [
+  'receiptId',
+  'firstName',
+  'lastName',
+  'phone',
+  'apartmentName',
+  'calendarSlug',
+  'startDate',
+  'endDate',
+  'status',
+  'grandTotal',
+  'totalPaid',
+  'remaining',
+  'staySegments',
+];
+
+/** Un même numéro WA envoie plusieurs messages d'affilée : on ne relit pas Firestore à chaque tour. */
+const LOOKUP_CACHE_TTL_MS = 10 * 60 * 1000;
+const lookupCache = createTtlCache({ ttlMs: LOOKUP_CACHE_TTL_MS, maxEntries: 300 });
 
 /**
  * @param {import('firebase-admin/firestore').Firestore} db
@@ -31,7 +56,11 @@ async function lookupReceiptsByPhone(db, phoneDigits, today) {
   async function queryCollection(name) {
     for (const chunk of chunks) {
       if (!chunk.length) continue;
-      const snap = await db.collection(name).where('phone', 'in', chunk).get();
+      const snap = await db
+        .collection(name)
+        .where('phone', 'in', chunk)
+        .select(...RECEIPT_LOOKUP_FIELDS)
+        .get();
       snap.docs.forEach((doc) => {
         const data = doc.data() || {};
         byId.set(`${name}:${doc.id}`, {
@@ -113,11 +142,23 @@ async function handleWhatsAppReceiptLookup(db, req, expectedKey) {
     (typeof body.today === 'string' ? body.today : '') ||
     todayDouala();
 
+  const forceRefresh =
+    String(req.query?.refresh || body.refresh || '') === '1' ||
+    String(req.query?.refresh || body.refresh || '').toLowerCase() === 'true';
+  const cacheKey = `${digitsOnly(phoneDigits)}|${today}`;
+
   try {
-    const [result, clientDirectory] = await Promise.all([
-      lookupReceiptsByPhone(db, phoneDigits, today),
-      lookupClientDirectory(db, phoneDigits),
-    ]);
+    let loaded = forceRefresh ? undefined : lookupCache.get(cacheKey);
+    const cacheHit = Boolean(loaded);
+    if (!loaded) {
+      const [receiptsResult, directory] = await Promise.all([
+        lookupReceiptsByPhone(db, phoneDigits, today),
+        lookupClientDirectory(db, phoneDigits),
+      ]);
+      loaded = { result: receiptsResult, clientDirectory: directory };
+      lookupCache.set(cacheKey, loaded);
+    }
+    const { result, clientDirectory } = loaded;
     const clientSummary = buildClientSummary(result, clientDirectory);
     const stayInfo = toStayInfo(result, phoneDigits);
     if (clientDirectory) {
@@ -132,6 +173,7 @@ async function handleWhatsAppReceiptLookup(db, req, expectedKey) {
       status: 200,
       body: {
         ok: true,
+        cache: cacheHit ? 'hit' : 'miss',
         query: {
           phoneDigits: digitsOnly(phoneDigits),
           today,

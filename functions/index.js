@@ -797,6 +797,8 @@ exports.onTicketCommentCreatedNotify = onDocumentCreated(
   }
 );
 
+const ARCHIVE_LOOKBACK_DAYS = 14;
+
 exports.archivePastReservations = onSchedule(
   {
     schedule: '0 2 * * *',   // chaque nuit à 02:00
@@ -808,9 +810,15 @@ exports.archivePastReservations = onSchedule(
 
     logger.info(`[archive] Démarrage — date de référence : ${today}`);
 
+    // Les reçus archivés restent VALIDE dans `receipts` : sans borne basse, chaque nuit relit tout l'historique
+    // (+ une requête public_calendar par reçu). Fenêtre glissante = rattrapage de quelques jours seulement.
+    const lookbackDate = new Date(Date.now() - ARCHIVE_LOOKBACK_DAYS * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
     const snapshot = await db
       .collection('receipts')
       .where('status', '==', 'VALIDE')
+      .where('endDate', '>=', lookbackDate)
       .where('endDate', '<', today)
       .get();
 
