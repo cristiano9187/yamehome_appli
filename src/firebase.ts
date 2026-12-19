@@ -1,25 +1,29 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, enableIndexedDbPersistence } from 'firebase/firestore';
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  doc,
+  getDocFromServer,
+} from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 // Initialize Firebase SDK
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+/**
+ * Cache local IndexedDB partagé entre onglets. `enableIndexedDbPersistence` (mono-onglet) échouait dès qu'un
+ * second onglet ou la PWA était ouvert : le cache retombait en mémoire, vide au chargement. Quand le quota de
+ * lectures est épuisé, l'app n'avait alors plus rien à afficher.
+ */
+export const db = initializeFirestore(
+  app,
+  { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) },
+  firebaseConfig.firestoreDatabaseId,
+);
 export const auth = getAuth();
 export const storage = getStorage(app);
-
-// Enable offline persistence
-if (typeof window !== 'undefined') {
-  enableIndexedDbPersistence(db).catch((err) => {
-    if (err.code === 'failed-precondition') {
-      console.warn('Firestore persistence failed: multiple tabs open');
-    } else if (err.code === 'unimplemented') {
-      console.warn('Firestore persistence failed: browser not supported');
-    }
-  });
-}
 
 // Validate Connection to Firestore
 async function testConnection() {
