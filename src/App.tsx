@@ -356,6 +356,14 @@ export default function App() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [alertType, setAlertType] = useState<'info' | 'error' | 'success'>('info');
+  /**
+   * Référence stable : les vues l'ont en dépendance de leurs écouteurs Firestore. Une fonction recréée à
+   * chaque rendu de App les désabonnait puis réabonnait à chaque changement d'état.
+   */
+  const showAlert = useCallback((msg: string, type?: 'info' | 'error' | 'success') => {
+    setAlertType(type || 'info');
+    setAlertMessage(msg);
+  }, []);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [toastType, setToastType] = useState<'success' | 'info'>('success');
 
@@ -2431,10 +2439,7 @@ export default function App() {
         }>
           <KeyboxCodesView
             userProfile={userProfile}
-            onAlert={(msg, type) => {
-              setAlertType(type || 'info');
-              setAlertMessage(msg);
-            }}
+            onAlert={showAlert}
             onLogout={handleLogout}
             isMainAdminEmail={isMainAdminEmail}
           />
@@ -3270,10 +3275,7 @@ export default function App() {
             <HistoryView 
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
               onEdit={(receipt) => {
                 setFormData(flattenStaySegmentsIfSingleton({ ...receipt }));
                 setIsProformaMode(false);
@@ -3309,10 +3311,7 @@ export default function App() {
             <ClientsView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
               initialSeed={clientProfileSeed}
               onOpenReceipt={(receipt) => {
                 setFormData(flattenStaySegmentsIfSingleton({ ...receipt }));
@@ -3328,10 +3327,7 @@ export default function App() {
               onViewModeChange={setCalendarViewMode}
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
               initialScrollPosition={lastCalendarScroll}
               onScrollChange={setLastCalendarScroll}
               currentDate={calendarDate}
@@ -3416,19 +3412,13 @@ export default function App() {
           ) : view === 'users' ? (
             <UserManagement 
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }} 
+              onAlert={showAlert} 
             />
           ) : view === 'prospects' ? (
             <ProspectsView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
               onConvert={handleConvertProspect}
               onProforma={handleProformaProspect}
               uiRequest={prospectUiRequest}
@@ -3438,28 +3428,19 @@ export default function App() {
             <PrepaidElectricityTokensView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
             />
           ) : view === 'technicians' ? (
             <DirectoryView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
             />
           ) : view === 'keybox' ? (
             <KeyboxCodesView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
               isMainAdminEmail={isMainAdminEmail}
             />
           ) : view === 'echeances' ? (
@@ -3467,48 +3448,33 @@ export default function App() {
               userProfile={userProfile!}
               userUid={user!.uid}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
             />
           ) : view === 'tickets' ? (
             <TicketsView
               userProfile={userProfile}
               userUid={user!.uid}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
             />
           ) : view === 'caisse' ? (
             <CaisseView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
             />
           ) : view === 'costs' ? (
             <CostsView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
               isMainAdmin={isMainAdminEmail(userProfile?.email)}
             />
           ) : view === 'proInvoices' ? (
             <ProInvoicesView
               userProfile={userProfile}
               onMenuClick={() => setIsSidebarOpen(true)}
-              onAlert={(msg, type) => {
-                setAlertType(type || 'info');
-                setAlertMessage(msg);
-              }}
+              onAlert={showAlert}
             />
           ) : view === 'maintenance' ? (
             <div className="flex-1 flex flex-col bg-[#F5F5F4] overflow-y-auto">
