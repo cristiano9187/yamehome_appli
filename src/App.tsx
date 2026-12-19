@@ -2489,6 +2489,7 @@ export default function App() {
               <button type="button" onClick={() => setIsSidebarOpen(false)} className="md:hidden p-2 -mr-2 rounded-xl hover:bg-gray-100" aria-label="Fermer le menu"><X size={20}/></button>
             </div>
 
+            <div className="flex-1 min-h-0 overflow-y-auto">
             <div className="px-6 py-4 border-b border-gray-100 space-y-2">
               <div className="flex flex-col gap-2">
                 <NewCreateMenu
@@ -2509,7 +2510,7 @@ export default function App() {
                 )}
               </div>
               
-              <div className={`${(view === 'form' && !showMobileNav) ? 'hidden' : 'block'} space-y-3 max-h-[42vh] overflow-y-auto pr-1`}>
+              <div className={`${(view === 'form' && !showMobileNav) ? 'hidden' : 'block'} space-y-3`}>
                 {(() => {
                   const go = (next: typeof view, extra?: () => void) => {
                     extra?.();
@@ -2614,7 +2615,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-6 space-y-8">
+            <div className="p-6 space-y-8">
               <ContactPicker
                 label="Contact intelligent"
                 search={clientSearch}
@@ -3150,6 +3151,7 @@ export default function App() {
                   )}
                 </div>
               </form>
+            </div>
             </div>
 
             {/* Sticky mobile form actions */}
