@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   collection, 
   query, 
-  onSnapshot, 
   doc, 
   setDoc, 
   where,
@@ -11,6 +10,7 @@ import {
 import { db } from '../firebase';
 import { Employee, AttendanceRecord, UserProfile } from '../types';
 import { formatCameroonHm } from '../utils/cameroonTime';
+import { watchQuery } from '../utils/firestoreHealth';
 import { 
   Users, 
   Calendar as CalendarIcon, 
@@ -149,16 +149,21 @@ export default function AttendanceView({ userProfile, onAlert, currentDate }: At
     const q = isAdmin
       ? query(collection(db, 'employees'), orderBy('name'))
       : query(collection(db, 'employees'), where('active', '==', true), orderBy('name'));
-    return onSnapshot(q, (snap) => {
-      setEmployees(snap.docs.map(d => ({ id: d.id, ...d.data() } as Employee)));
-      setLoading(false);
-    });
+    return watchQuery(
+      'presence:employees',
+      q,
+      (snap) => {
+        setEmployees(snap.docs.map(d => ({ id: d.id, ...d.data() } as Employee)));
+        setLoading(false);
+      },
+      () => setLoading(false),
+    );
   }, [isAdmin]);
 
   // Fetch Attendance for selected date
   useEffect(() => {
     const q = query(collection(db, 'attendance'), where('date', '==', selectedDate));
-    return onSnapshot(q, (snap) => {
+    return watchQuery('presence:attendance', q, (snap) => {
       const data: Record<string, AttendanceRecord> = {};
       snap.docs.forEach(d => {
         const record = d.data() as AttendanceRecord;
@@ -183,7 +188,7 @@ export default function AttendanceView({ userProfile, onAlert, currentDate }: At
       where('date', '<=', endStr)
     );
 
-    return onSnapshot(q, (snap) => {
+    return watchQuery('presence:planning', q, (snap) => {
       const data: Record<string, AttendanceRecord> = {};
       snap.docs.forEach(d => {
         const record = d.data() as AttendanceRecord;

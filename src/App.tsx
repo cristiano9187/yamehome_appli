@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
 import { 
   onAuthStateChanged, 
   signInWithPopup, 
@@ -18,11 +18,11 @@ import {
   updateDoc,
   addDoc,
   getDoc, 
+  getDocFromCache,
   getDocFromServer,
   getDocs, 
   query, 
   where, 
-  onSnapshot,
   orderBy,
   limit,
   Timestamp,
@@ -67,6 +67,12 @@ import {
 } from './utils/proformaProspectDraft';
 import { syncReceiptCashMovements } from './utils/syncReceiptCashMovements';
 import { archivePastReservations, populatePublicCalendar } from './utils/archiveManager';
+import {
+  isTransientFirestoreError,
+  reportFirestoreOutage,
+  watchQuery,
+} from './utils/firestoreHealth';
+import FirestoreHealthBanner from './components/FirestoreHealthBanner';
 import ReceiptPreview from './components/ReceiptPreview';
 import ObligationsDeskRail from './components/ObligationsDeskRail';
 import DateRangePicker from './components/DateRangePicker';
@@ -180,14 +186,6 @@ const getLocalDateString = (date: Date = new Date()) => {
 const MAIN_ADMIN_EMAILS = new Set(['christian.yamepi@gmail.com', 'cyamepi@gmail.com']);
 const isMainAdminEmail = (email?: string | null) => MAIN_ADMIN_EMAILS.has((email || '').toLowerCase());
 const normalizeString = (value: string) => value.trim().toLowerCase();
-
-/** Quota gratuit épuisé, réseau ou service Firestore indisponible : ce n'est pas un refus d'accès. */
-function isTransientFirestoreError(error: unknown): boolean {
-  const code = String((error as { code?: unknown })?.code ?? '').toLowerCase();
-  if (/(resource-exhausted|unavailable|deadline-exceeded|aborted|internal|cancelled)/.test(code)) return true;
-  const msg = String((error as { message?: unknown })?.message ?? error ?? '').toLowerCase();
-  return /(quota|resource_exhausted|resource-exhausted|offline|unavailable|network|timeout|timed out)/.test(msg);
-}
 
 /** Slug physique pour un segment (unité unique implicite sinon calendrier sélectionné). */
 function resolveStaySegmentSlug(seg: ReceiptStaySegment): string {
@@ -307,6 +305,9 @@ export default function App() {
   const [agentSearch, setAgentSearch] = useState('');
   const [clients, setClients] = useState<ClientProfile[]>([]);
   const [agents, setAgents] = useState<AgentProfile[]>([]);
+  /** Dernier chargement réussi de l'annuaire clients/agents (évite de relire 600 docs à chaque changement de vue). */
+  const directoryLoadedAtRef = useRef(0);
+  const DIRECTORY_REFRESH_MS = 5 * 60 * 1000;
   const [agentPaymentMethodInput, setAgentPaymentMethodInput] = useState('');
   const [agentPaymentReferenceInput, setAgentPaymentReferenceInput] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -522,15 +523,35 @@ export default function App() {
           } catch (e) {
             console.error("Error fetching user doc:", e);
             handleFirestoreError(e, OperationType.GET, `users/${u.uid}`);
-            if (!isMainAdmin) {
-              setUserProfile(null);
-              setAuthCheckError(
-                isTransientFirestoreError(e)
-                  ? 'quota'
-                  : 'unknown'
-              );
+            reportFirestoreOutage('auth:users', e);
+            // Le quota quotidien épuisé fait échouer la lecture serveur : on tente le cache local
+            // avant d'abandonner, sinon le planning s'affiche sans aucun logement.
+            try {
+              snap = await getDocFromCache(docRef);
+            } catch {
+              snap = undefined;
             }
-            return;
+            if (!snap?.exists()) {
+              if (isMainAdmin) {
+                // Super-admin : accès garanti par l'email, le planning doit rester utilisable.
+                setUserProfile({
+                  uid: u.uid,
+                  email: (u.email || '').toLowerCase(),
+                  displayName: u.displayName || 'Utilisateur',
+                  role: 'admin',
+                  isApproved: true,
+                  allowedSites: SITES,
+                });
+              } else {
+                setUserProfile(null);
+                setAuthCheckError(
+                  isTransientFirestoreError(e)
+                    ? 'quota'
+                    : 'unknown'
+                );
+              }
+              return;
+            }
           }
           
           let whiteData: AuthorizedEmail | null = null;
@@ -542,6 +563,7 @@ export default function App() {
               whiteData = !whiteSnap.empty ? whiteSnap.docs[0]?.data() as AuthorizedEmail : null;
             } catch (e) {
               console.error("Error fetching whitelist:", e);
+              reportFirestoreOutage('auth:whitelist', e);
               whitelistCheckFailed = true;
             }
           }
@@ -652,7 +674,17 @@ export default function App() {
           }
         } catch (error) {
           console.error("Auth profile general error:", error);
-          if (!isMainAdminEmail(u.email)) {
+          reportFirestoreOutage('auth:profile', error);
+          if (isMainAdminEmail(u.email)) {
+            setUserProfile({
+              uid: u.uid,
+              email: (u.email || '').toLowerCase(),
+              displayName: u.displayName || 'Utilisateur',
+              role: 'admin',
+              isApproved: true,
+              allowedSites: SITES,
+            });
+          } else {
             setUserProfile(null);
             setAuthCheckError(isTransientFirestoreError(error) ? 'quota' : 'unknown');
           }
@@ -676,7 +708,8 @@ export default function App() {
     }
     const email = userProfile.email.toLowerCase().trim();
     const qTickets = query(collection(db, 'tickets'), where('assigneeEmail', '==', email));
-    const unsub = onSnapshot(
+    return watchQuery(
+      'tickets:badge',
       qTickets,
       (snap) => {
         const n = snap.docs.filter((d) => {
@@ -687,7 +720,6 @@ export default function App() {
       },
       () => setMyOpenTicketCount(0)
     );
-    return () => unsub();
   }, [userProfile?.email, userProfile?.keyboxGuardOnly]);
 
   const handleLogin = async () => {
@@ -766,6 +798,8 @@ export default function App() {
     if (!isAuthReady || !user) return;
     // Lazy : annuaire clients/agents seulement quand formulaire / calendrier (autocomplete).
     if (view !== 'form' && view !== 'calendar') return;
+    // Un aller-retour calendrier ↔ formulaire relisait 600 documents : on garde l'annuaire en mémoire.
+    if (Date.now() - directoryLoadedAtRef.current < DIRECTORY_REFRESH_MS) return;
     const loadDirectoryData = async () => {
       try {
         const [clientsSnap, agentsSnap, receiptsSnap] = await Promise.all([
@@ -820,8 +854,9 @@ export default function App() {
 
         setClients(Array.from(clientsMap.values()));
         setAgents(Array.from(agentsMap.values()));
+        directoryLoadedAtRef.current = Date.now();
       } catch (error) {
-        console.warn('Could not load clients/agents directory:', error);
+        reportFirestoreOutage('annuaire:clients-agents', error);
       }
     };
     loadDirectoryData();
@@ -2388,6 +2423,7 @@ export default function App() {
   if (userProfile && isKeyboxGuardOnly(userProfile)) {
     return (
       <div className="min-h-screen flex flex-col bg-[#F5F5F4] text-[#141414] font-sans">
+        <FirestoreHealthBanner />
         <Suspense fallback={
           <div className="flex-1 flex items-center justify-center min-h-screen">
             <div className="w-10 h-10 border-4 border-amber-600 border-t-transparent rounded-full animate-spin"></div>
@@ -2409,6 +2445,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-[#F5F5F4] text-[#141414] font-sans selection:bg-blue-100 print:bg-white">
+      <FirestoreHealthBanner />
       {/* Cleaning Mode Overlay */}
       <AnimatePresence>
         {isCleaningMode && (
