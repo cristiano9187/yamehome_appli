@@ -22,9 +22,11 @@ export default defineConfig(({mode}) => {
       ),
     },
     resolve: {
-      alias: {
-        '@': path.resolve(__dirname, '.'),
-      },
+      alias: [
+        // Compteurs de lectures par écouteur (inactifs sans `?fsstats=1`), voir src/utils/firestoreInstrumented.ts
+        { find: /^firebase\/firestore$/, replacement: path.resolve(__dirname, 'src/utils/firestoreInstrumented.ts') },
+        { find: '@', replacement: path.resolve(__dirname, '.') },
+      ],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
