@@ -286,9 +286,29 @@ export default function CalendarView({
   currentDate,
   onDateChange
 }: CalendarViewProps) {
-  const [receipts, setReceipts] = useState<ReceiptData[]>([]);
+  const [rawReceipts, setRawReceipts] = useState<ReceiptData[]>([]);
+  const monthFirstDayIso = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-01`;
+  const monthLastDayIso = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate()}`;
+  /**
+   * Borne basse de la fenêtre de reçus écoutée. Elle ne descend que si l'utilisateur remonte avant la fenêtre :
+   * naviguer vers l'avant ou rester dans la fenêtre ne recrée pas l'écouteur (donc pas de relecture complète des reçus).
+   */
+  const [receiptsWindowStart, setReceiptsWindowStart] = useState(() => isoSubtractCalendarMonths(monthFirstDayIso, 3));
   const [cleaningReports, setCleaningReports] = useState<CleaningReport[]>([]);
   const [blockedDates, setBlockedDates] = useState<BlockedDate[]>([]);
+  /** Reçus pouvant avoir une nuitée ou une tâche ménage sur le mois affiché (overlay simple). */
+  const receipts = useMemo(
+    () =>
+      rawReceipts.filter((r) => {
+        if (r.status === 'ANNULE') return false;
+        for (const seg of getReceiptSegments(r)) {
+          if (!seg.startDate || !seg.endDate || !seg.calendarSlug?.trim()) continue;
+          if (seg.startDate <= monthLastDayIso && seg.endDate > monthFirstDayIso) return true;
+        }
+        return false;
+      }),
+    [rawReceipts, monthFirstDayIso, monthLastDayIso],
+  );
   const [loading, setLoading] = useState(true);
   const [selectedBookingContext, setSelectedBookingContext] = useState<{
     receipt: ReceiptData;
@@ -515,32 +535,26 @@ export default function CalendarView({
   }, [loading, viewMode, currentDate.getTime()]);
 
   useEffect(() => {
+    /** Marge avant le début du mois : évite de perdre un reçu multi-segments si `endDate` racine est désynchronisé alors qu’un passage ménage tombe dans ce mois. */
+    const needed = isoSubtractCalendarMonths(monthFirstDayIso, 3);
+    setReceiptsWindowStart((prev) => (needed < prev ? needed : prev));
+  }, [monthFirstDayIso]);
+
+  useEffect(() => {
+    const qReceipts = query(
+      collection(db, 'receipts'),
+      where('endDate', '>=', receiptsWindowStart),
+    );
+    return watchQuery('planning:receipts', qReceipts, (snapshot) => {
+      setRawReceipts(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })) as ReceiptData[]);
+    });
+  }, [receiptsWindowStart]);
+
+  useEffect(() => {
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
     const firstDayStr = `${year}-${String(month + 1).padStart(2, '0')}-01`;
     const lastDayStr = `${year}-${String(month + 1).padStart(2, '0')}-${new Date(year, month + 1, 0).getDate()}`;
-
-    /** Marge avant le début du mois : évite de perdre un reçu multi-segments si `endDate` racine est désynchronisé alors qu’un passage ménage tombe dans ce mois. */
-    const receiptsLowerBoundEndDate = isoSubtractCalendarMonths(firstDayStr, 3);
-
-    const qReceipts = query(
-      collection(db, 'receipts'),
-      where('endDate', '>=', receiptsLowerBoundEndDate),
-    );
-
-    const unsubReceipts = watchQuery('planning:receipts', qReceipts, (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })) as ReceiptData[];
-      /** Ne garder que les reçus qui peuvent avoir une nuitée ou une tâche ménage sur ce mois (overlay simple). */
-      const monthOverlay = data.filter((r) => {
-        if (r.status === 'ANNULE') return false;
-        for (const seg of getReceiptSegments(r)) {
-          if (!seg.startDate || !seg.endDate || !seg.calendarSlug?.trim()) continue;
-          if (seg.startDate <= lastDayStr && seg.endDate > firstDayStr) return true;
-        }
-        return false;
-      });
-      setReceipts(monthOverlay);
-    });
 
     const qCleaning = query(
       collection(db, 'cleaning_reports'),
@@ -584,7 +598,6 @@ export default function CalendarView({
     });
 
     return () => {
-      unsubReceipts();
       unsubCleaning();
       unsubBlocked();
     };
