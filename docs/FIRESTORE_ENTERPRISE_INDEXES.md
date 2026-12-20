@@ -1,7 +1,11 @@
 # Firestore Enterprise edition: explicit indexes required
 
 The production database (`ai-studio-469b45b3-ddc0-4c8a-9d44-563700ba9c68`, project `gen-lang-client-0764402913`) is
-**Firestore Enterprise edition, free tier (hard cap 50,000 read units/day; enabling billing does not lift it)**.
+**Firestore Enterprise edition**. Created by the Google AI Studio agent, it starts in the "AI shared quota" group: free tier only
+(hard cap 50,000 read units/day, 50,000 real-time update units/day, 40,000 write units/day). Enabling Blaze on the project is not enough:
+in the Firebase console, open the database and use **Upgrade database > Upgrade to pay-as-you-go** to take it out of that group
+(done on 2026-12-20). Beyond the free tier, Enterprise bills 0.05 USD per million read units, 0.30 USD per million real-time update
+units and 0.26 USD per million write units (us-central1 prices, region dependent).
 
 Unlike Standard edition, Enterprise does **not** create single-field indexes automatically
 (`collectionGroups/__default__/fields/*` has an empty `indexConfig` and cannot be updated). A `where()` / `orderBy()`
