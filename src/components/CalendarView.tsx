@@ -81,6 +81,7 @@ import {
   getDocs,
   limit,
 } from 'firebase/firestore';
+import { watchQuery } from '../utils/firestoreHealth';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { upsertPublicCalendar, deletePublicCalendar } from '../utils/publicCalendar';
 import { motion, AnimatePresence } from 'motion/react';
@@ -527,7 +528,7 @@ export default function CalendarView({
       where('endDate', '>=', receiptsLowerBoundEndDate),
     );
 
-    const unsubReceipts = onSnapshot(qReceipts, (snapshot) => {
+    const unsubReceipts = watchQuery('planning:receipts', qReceipts, (snapshot) => {
       const data = snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })) as ReceiptData[];
       /** Ne garder que les reçus qui peuvent avoir une nuitée ou une tâche ménage sur ce mois (overlay simple). */
       const monthOverlay = data.filter((r) => {
@@ -539,8 +540,6 @@ export default function CalendarView({
         return false;
       });
       setReceipts(monthOverlay);
-    }, (err) => {
-      console.error('[CalendarView] receipts', err);
     });
 
     const qCleaning = query(
@@ -548,7 +547,8 @@ export default function CalendarView({
       where('dateIntervention', '>=', firstDayStr),
       where('dateIntervention', '<=', lastDayStr)
     );
-    const unsubCleaning = onSnapshot(
+    const unsubCleaning = watchQuery(
+      'planning:cleaning_reports',
       qCleaning,
       (snapshot) => {
         const fromServer = snapshot.docs.map((doc) =>
@@ -571,10 +571,7 @@ export default function CalendarView({
         });
         setLoading(false);
       },
-      (err) => {
-        console.error('[CalendarView] cleaning_reports', err);
-        setLoading(false);
-      },
+      () => setLoading(false),
     );
 
     const qBlocked = query(
@@ -582,7 +579,7 @@ export default function CalendarView({
       where('date', '>=', firstDayStr),
       where('date', '<=', lastDayStr)
     );
-    const unsubBlocked = onSnapshot(qBlocked, (snapshot) => {
+    const unsubBlocked = watchQuery('planning:blocked_dates', qBlocked, (snapshot) => {
       setBlockedDates(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as BlockedDate[]);
     });
 

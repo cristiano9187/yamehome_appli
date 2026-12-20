@@ -142,7 +142,7 @@ export default function ClientsView({ onMenuClick, userProfile, onAlert, onOpenR
   const loadReceipts = async () => {
     setLoadingReceipts(true);
     try {
-      const snap = await getDocs(query(collection(db, 'receipts'), orderBy('createdAt', 'desc')));
+      const snap = await getDocs(query(collection(db, 'receipts'), orderBy('createdAt', 'desc'), limit(1000)));
       setReceipts(snap.docs.map((d) => ({ id: d.id, ...d.data() } as ReceiptData)));
     } catch (err) {
       console.error('Receipts fetch error:', err);

@@ -3,7 +3,6 @@ import {
   collection, 
   query, 
   orderBy, 
-  onSnapshot,
   doc,
   updateDoc,
   deleteDoc,
@@ -34,6 +33,13 @@ import {
 import { motion } from 'motion/react';
 
 import { AptBadge, PhoneLinks } from '../utils/aptDisplay';
+import { reportFirestoreOutage, watchQuery } from '../utils/firestoreHealth';
+
+/**
+ * Plafond de la recherche élargie. La base est en Firestore Enterprise free tier (50 000 unités de
+ * lecture/jour) : une requête sans limite scannait toute la collection `receipts` à chaque recherche.
+ */
+const SEARCH_FETCH_LIMIT = 1000;
 
 interface HistoryViewProps {
   onEdit: (receipt: ReceiptData) => void;
@@ -109,33 +115,41 @@ export default function HistoryView({ onEdit, onPrint, onMenuClick, userProfile,
 
   useEffect(() => {
     const q = query(collection(db, 'receipts'), orderBy('createdAt', 'desc'), limit(firestoreLimit));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as ReceiptData[];
-      setReceipts(data);
-      setLoading(false);
-    });
-    return unsubscribe;
+    return watchQuery(
+      'historique:receipts',
+      q,
+      (snapshot) => {
+        const data = snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        })) as ReceiptData[];
+        setReceipts(data);
+        setLoading(false);
+      },
+      () => setLoading(false),
+    );
   }, [firestoreLimit]);
 
-  // Quand l'utilisateur cherche, on charge TOUS les reçus (sans limite Firestore)
+  // Recherche : un seul chargement élargi par session de recherche (la base est plafonnée en lectures/jour)
   useEffect(() => {
     if (!searchTerm.trim()) {
       setAllReceiptsForSearch(null);
       setSearchLoading(false);
       return;
     }
+    if (allReceiptsForSearch) {
+      setSearchLoading(false);
+      return;
+    }
     setSearchLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const q = query(collection(db, 'receipts'), orderBy('createdAt', 'desc'));
+        const q = query(collection(db, 'receipts'), orderBy('createdAt', 'desc'), limit(SEARCH_FETCH_LIMIT));
         const snapshot = await getDocs(q);
         const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as ReceiptData[];
         setAllReceiptsForSearch(data);
       } catch (e) {
-        console.error('Erreur recherche globale:', e);
+        reportFirestoreOutage('historique:recherche', e);
         setAllReceiptsForSearch(null);
       } finally {
         setSearchLoading(false);
