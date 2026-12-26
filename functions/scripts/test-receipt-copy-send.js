@@ -11,6 +11,7 @@ const {
   resolveReceiptCopyDestinations,
   sendReceiptCopyToClient,
   decodePdfBase64,
+  buildReceiptCopyFileName,
 } = require('../receiptCopySend');
 const { TEAM_WHATSAPP_NOTIFY_PHONE, phoneToWahaChatId } = require('../wahaClient');
 
@@ -27,6 +28,7 @@ function sample(overrides) {
     endDate: '2026-12-25',
     receiptId: 'YH-COPY-TEST',
     status: 'VALIDE',
+    createdAt: '2026-12-26T14:05:00.000Z',
     ...overrides,
   };
 }
@@ -63,6 +65,18 @@ async function run() {
   const decoded = decodePdfBase64(MINI_PDF);
   assert.strictEqual(decoded.ok, true);
 
+  const staffPdfName = buildReceiptCopyFileName(
+    sample({
+      firstName: 'Aristide',
+      lastName: 'Ngantcha',
+      apartmentName: 'GALLAGHERS CITY - CHAMBRE STANDARD SIMPLE',
+      createdAt: '2026-12-26T14:05:00.000Z',
+    })
+  );
+  assert.strictEqual(staffPdfName, 'reçu_Aristide_Ngantcha_GALLAGHERS_2026-12-26_15h05.pdf');
+  assert.ok(!staffPdfName.includes('YH-COPY-TEST'));
+  assert.ok(!staffPdfName.includes('RC-'));
+
   const noDest = await sendReceiptCopyToClient({
     data: sample({ phone: '', email: '' }),
     pdfBase64: MINI_PDF,
@@ -83,6 +97,7 @@ async function run() {
   assert.strictEqual(waOnly.email.skipped, true);
   assert.strictEqual(waOnly.email.reason, 'missing_email');
   assert.strictEqual(waOnly.whatsapp.phone, '690000001');
+  assert.strictEqual(waOnly.filename, 'reçu_Amina_Test_Modena_2026-12-26_15h05.pdf');
 
   const waAndMail = await sendReceiptCopyToClient({
     data: sample({ email: 'guest@example.com' }),
@@ -92,6 +107,9 @@ async function run() {
   assert.strictEqual(waAndMail.ok, true);
   assert.strictEqual(waAndMail.whatsapp.sent, true);
   assert.strictEqual(waAndMail.email.sent, true);
+  assert.strictEqual(waAndMail.filename, 'reçu_Amina_Test_Modena_2026-12-26_15h05.pdf');
+  assert.strictEqual(waAndMail.whatsapp.phone, '690000001');
+  assert.strictEqual(waAndMail.email.email, 'guest@example.com');
 
   const mailWithoutPhone = await sendReceiptCopyToClient({
     data: sample({ phone: '  ', email: 'guest@example.com' }),
