@@ -86,9 +86,72 @@ function buildReceiptCopyWhatsAppCaption(data) {
   ].join('\n');
 }
 
+function parseReceiptCreatedAt(value) {
+  if (value && typeof value.toDate === 'function') {
+    const fromTs = value.toDate();
+    if (fromTs instanceof Date && !Number.isNaN(fromTs.getTime())) return fromTs;
+  }
+  if (value && typeof value === 'object' && Number.isFinite(value.seconds)) {
+    return new Date(value.seconds * 1000);
+  }
+  const parsed = new Date(value || Date.now());
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+}
+
+/** Same sanitizer as `buildReceiptFileName` in src/utils/receiptCalculations.ts */
+function cleanReceiptFileNamePart(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-zA-Z0-9_]/g, '');
+}
+
+function receiptFileNameDateParts(date) {
+  const pad2 = (n) => String(n).padStart(2, '0');
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Douala',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+    const get = (type) => (parts.find((p) => p.type === type) || {}).value;
+    const year = get('year');
+    const month = get('month');
+    const day = get('day');
+    const hour = get('hour');
+    const minute = get('minute');
+    if (year && month && day && hour && minute) {
+      return {
+        dateStr: `${year}-${month}-${day}`,
+        timeStr: `${hour}h${minute}`,
+      };
+    }
+  } catch {
+    /* fall through */
+  }
+  const cameroon = new Date(date.getTime() + 60 * 60 * 1000);
+  return {
+    dateStr: `${cameroon.getUTCFullYear()}-${pad2(cameroon.getUTCMonth() + 1)}-${pad2(cameroon.getUTCDate())}`,
+    timeStr: `${pad2(cameroon.getUTCHours())}h${pad2(cameroon.getUTCMinutes())}`,
+  };
+}
+
+/**
+ * Same pattern as staff PDF export (`buildReceiptFileName`):
+ * reçu_{client}_{apartment10}_{YYYY-MM-DD}_{HH}h{MM}.pdf
+ */
 function buildReceiptCopyFileName(data) {
-  const receiptId = trimStr(data && data.receiptId).replace(/[^a-zA-Z0-9_-]/g, '') || 'recu';
-  return `recu_${receiptId}.pdf`;
+  const createdAt = parseReceiptCreatedAt(data && data.createdAt);
+  const { dateStr, timeStr } = receiptFileNameDateParts(createdAt);
+  const clientName = cleanReceiptFileNamePart(`${trimStr(data && data.firstName)} ${trimStr(data && data.lastName)}`);
+  const apartmentShort = cleanReceiptFileNamePart(trimStr(data && data.apartmentName).substring(0, 10));
+  return `reçu_${clientName}_${apartmentShort}_${dateStr}_${timeStr}.pdf`;
 }
 
 /**
