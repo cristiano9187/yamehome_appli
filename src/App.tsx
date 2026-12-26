@@ -127,6 +127,7 @@ import {
   CreditCard,
   KeyRound,
   BookUser,
+  Send,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import ContactPicker, { ContactQuickAction } from './components/ContactPicker';
@@ -405,6 +406,8 @@ export default function App() {
   
   const [isCleaningMode, setIsCleaningMode] = useState(urlParams.has('menageId'));
   const [isReadOnly, setIsReadOnly] = useState(urlParams.has('id'));
+  const [isSendingReceiptCopy, setIsSendingReceiptCopy] = useState(false);
+  const [showSendReceiptCopyConfirm, setShowSendReceiptCopyConfirm] = useState(false);
   /** Bloc Orange / MTN / RIB / espèces sur le PDF — activé par défaut (désactivable avant impression). */
   const [showReceiptPaymentMethods, setShowReceiptPaymentMethods] = useState(true);
   const [isCleaningReadOnly, setIsCleaningReadOnly] = useState(false);
@@ -1516,6 +1519,51 @@ export default function App() {
 
     runExport();
   }, [isReadOnly, isProformaMode, formData, showReceiptPaymentMethods, persistProformaToProspect]);
+
+  const handleSendReceiptCopy = useCallback(async () => {
+    if (isProformaMode) {
+      setAlertType('error');
+      setAlertMessage('Un proforma n’est pas un reçu : enregistrez d’abord la réservation.');
+      return;
+    }
+    if (!isReadOnly) {
+      setAlertType('error');
+      setAlertMessage("Veuillez d'abord SAUVEGARDER le reçu avant d'envoyer une copie au client.");
+      return;
+    }
+    const receiptDocId = String(formData.id || formData.receiptId || '').trim();
+    if (!receiptDocId) {
+      setAlertType('error');
+      setAlertMessage("Veuillez d'abord SAUVEGARDER le reçu avant d'envoyer une copie au client.");
+      return;
+    }
+
+    setIsSendingReceiptCopy(true);
+    try {
+      const { sendSavedReceiptCopyToClient, describeReceiptCopyResult } = await import('./utils/sendReceiptCopy');
+      const result = await sendSavedReceiptCopyToClient(formData, {
+        showPaymentMethods: showReceiptPaymentMethods,
+      });
+      const described = describeReceiptCopyResult(result);
+      setAlertType(described.type);
+      setAlertMessage(described.message);
+    } catch (err) {
+      console.error('Échec de l’envoi de la copie du reçu :', err);
+      const code = (err as { code?: string })?.code || '';
+      const message = err instanceof Error ? err.message : String(err);
+      setAlertType('error');
+      if (code === 'functions/unauthenticated' || code === 'unauthenticated') {
+        setAlertMessage('Connexion requise pour envoyer la copie du reçu.');
+      } else if (code === 'functions/permission-denied' || code === 'permission-denied') {
+        setAlertMessage('Accès refusé : seuls les agents peuvent envoyer une copie de reçu.');
+      } else {
+        setAlertMessage(message || "L'envoi de la copie du reçu a échoué. Veuillez réessayer.");
+      }
+    } finally {
+      setIsSendingReceiptCopy(false);
+      setShowSendReceiptCopyConfirm(false);
+    }
+  }, [isReadOnly, isProformaMode, formData, showReceiptPaymentMethods]);
 
   const saveToFirestore = async () => {
     if (isReadOnly) return;
@@ -3696,7 +3744,22 @@ export default function App() {
                       <span className="inline md:hidden font-black text-[10px] uppercase tracking-widest">PDF</span>
                       <span className="hidden md:inline">Exporter PDF</span>
                     </button>
-                    {/* 3 — Modifier */}
+                    {/* 3 — Envoyer une copie au client (WhatsApp / e-mail) */}
+                    {!isProformaMode && (!formData.status || formData.status === 'VALIDE') && (
+                      <button
+                        onClick={() => setShowSendReceiptCopyConfirm(true)}
+                        disabled={isSendingReceiptCopy}
+                        type="button"
+                        title="Envoyer une copie du reçu au client (WhatsApp, et e-mail si renseigné)"
+                        aria-label="Envoyer une copie du reçu au client"
+                        className="inline-flex items-center justify-center gap-1.5 h-10 shrink-0 px-2.5 md:gap-2 md:px-5 md:py-3 rounded-xl font-black text-[10px] md:text-xs uppercase tracking-widest transition-all shadow-lg touch-manipulation bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-600/20 disabled:opacity-60"
+                      >
+                        {isSendingReceiptCopy ? <Loader2 size={16} className="animate-spin shrink-0" /> : <Send size={16} className="shrink-0" />}
+                        <span className="inline md:hidden font-black text-[10px] uppercase tracking-widest">Envoyer</span>
+                        <span className="hidden md:inline">Envoyer au client</span>
+                      </button>
+                    )}
+                    {/* 4 — Modifier */}
                     {(!formData.status || formData.status === 'VALIDE') && (
                       <button 
                         onClick={() => setIsReadOnly(false)} 
@@ -3710,7 +3773,7 @@ export default function App() {
                         <span className="hidden md:inline font-black text-[10px] md:text-xs uppercase tracking-widest">Modifier</span>
                       </button>
                     )}
-                    {/* 4 — Annuler la réservation (action sensible, en dernier) */}
+                    {/* 5 — Annuler la réservation (action sensible, en dernier) */}
                     {(!formData.status || formData.status === 'VALIDE') && (
                       <button 
                         onClick={() => setShowCancelConfirm(true)} 
@@ -3880,6 +3943,61 @@ export default function App() {
                 </button>
                 <button 
                   onClick={() => setShowDeleteCleaningConfirm(false)}
+                  className="w-full bg-gray-100 text-gray-600 font-black py-4 rounded-2xl uppercase text-xs tracking-widest hover:bg-gray-200 transition-all"
+                >
+                  Retour
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {showSendReceiptCopyConfirm && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.9 }}
+              className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl text-center"
+            >
+              <div className="w-16 h-16 bg-emerald-50 text-emerald-700 rounded-full flex items-center justify-center mx-auto mb-6">
+                <Send size={32} />
+              </div>
+              <h3 className="text-xl font-black uppercase tracking-tight mb-2">Envoyer la copie au client ?</h3>
+              <p className="text-sm text-gray-500 mb-4 leading-relaxed">
+                Le PDF du reçu sera envoyé uniquement aux coordonnées enregistrées sur ce reçu.
+              </p>
+              <div className="text-left text-sm bg-gray-50 rounded-2xl p-4 mb-6 space-y-2">
+                <p>
+                  <span className="font-black uppercase text-[10px] tracking-widest text-gray-400">Téléphone</span>
+                  <br />
+                  {formData.phone?.trim() ? (
+                    <span className="font-mono font-semibold text-gray-800">{formData.phone.trim()}</span>
+                  ) : (
+                    <span className="font-semibold text-red-600">Manquant — WhatsApp ne sera pas envoyé</span>
+                  )}
+                </p>
+                <p>
+                  <span className="font-black uppercase text-[10px] tracking-widest text-gray-400">E-mail</span>
+                  <br />
+                  {formData.email?.trim() ? (
+                    <span className="font-semibold text-gray-800">{formData.email.trim()}</span>
+                  ) : (
+                    <span className="text-gray-500">Non renseigné — WhatsApp uniquement</span>
+                  )}
+                </p>
+              </div>
+              <div className="flex flex-col gap-3">
+                <button
+                  onClick={() => void handleSendReceiptCopy()}
+                  disabled={isSendingReceiptCopy}
+                  className="w-full bg-emerald-600 text-white font-black py-4 rounded-2xl uppercase text-xs tracking-widest shadow-xl shadow-emerald-600/20 hover:bg-emerald-700 transition-all disabled:opacity-50"
+                >
+                  {isSendingReceiptCopy ? 'Envoi...' : 'Confirmer l’envoi'}
+                </button>
+                <button
+                  onClick={() => setShowSendReceiptCopyConfirm(false)}
+                  disabled={isSendingReceiptCopy}
                   className="w-full bg-gray-100 text-gray-600 font-black py-4 rounded-2xl uppercase text-xs tracking-widest hover:bg-gray-200 transition-all"
                 >
                   Retour

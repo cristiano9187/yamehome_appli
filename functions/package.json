@@ -12,6 +12,7 @@
     "test:calendar-occupancy-feed": "node scripts/test-calendar-occupancy-feed.js",
     "test:receipt-lookup-cache": "node scripts/test-receipt-lookup-cache.js",
     "test:receipt-whatsapp": "node scripts/test-receipt-whatsapp.js",
+    "test:receipt-copy-send": "node scripts/test-receipt-copy-send.js",
     "test:cleaning-whatsapp": "node scripts/test-cleaning-whatsapp.js",
     "test:ticket-whatsapp": "node scripts/test-ticket-whatsapp.js",
     "test:ticket-comment-notify": "node scripts/test-ticket-comment-notify.js",

@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
+import { getFunctions } from 'firebase/functions';
 import {
   initializeFirestore,
   persistentLocalCache,
@@ -24,6 +25,7 @@ export const db = initializeFirestore(
 );
 export const auth = getAuth();
 export const storage = getStorage(app);
+export const functions = getFunctions(app, 'europe-west1');
 
 // Validate Connection to Firestore
 async function testConnection() {

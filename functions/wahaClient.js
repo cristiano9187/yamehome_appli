@@ -97,10 +97,62 @@ async function sendWahaText(wahaBaseUrl, wahaApiKey, phone, text, logTag = 'waha
   return { ok: true, chatId };
 }
 
+/**
+ * Envoie un fichier (PDF reçu, etc.) via WAHA `/api/sendFile`.
+ * Même session / clé que `sendWahaText`.
+ *
+ * @param {string} wahaBaseUrl
+ * @param {string} wahaApiKey
+ * @param {string} phone
+ * @param {{ dataBase64: string, filename: string, mimetype?: string, caption?: string }} file
+ * @param {string} [logTag]
+ * @returns {Promise<{ ok: boolean, reason?: string, chatId?: string }>}
+ */
+async function sendWahaFile(wahaBaseUrl, wahaApiKey, phone, file, logTag = 'waha') {
+  const base = String(wahaBaseUrl || '').replace(/\/$/, '');
+  const key = String(wahaApiKey || '').trim();
+  const chatId = phoneToWahaChatId(phone);
+  const dataBase64 = String(file && file.dataBase64 ? file.dataBase64 : '').replace(/\s/g, '');
+  const filename = String(file && file.filename ? file.filename : 'document.pdf').trim() || 'document.pdf';
+  const mimetype = String(file && file.mimetype ? file.mimetype : 'application/pdf').trim() || 'application/pdf';
+  const caption = file && file.caption != null ? String(file.caption) : '';
+  if (!base || !key || !chatId || !dataBase64) {
+    return { ok: false, reason: 'waha_not_configured_or_bad_phone' };
+  }
+
+  const res = await fetch(`${base}/api/sendFile`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Api-Key': key,
+    },
+    body: JSON.stringify({
+      session: 'default',
+      chatId,
+      caption: caption || undefined,
+      file: {
+        mimetype,
+        filename,
+        data: dataBase64,
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    logger.error(`[${logTag}] WAHA sendFile failed`, res.status, body.slice(0, 300));
+    return { ok: false, reason: `waha_http_${res.status}`, chatId };
+  }
+
+  logger.info(`[${logTag}] WhatsApp fichier envoyé → ${chatId}`);
+  return { ok: true, chatId };
+}
+
 module.exports = {
   digitsOnly,
   phoneToWahaChatId,
   sendWahaText,
+  sendWahaFile,
   APPLI_BASE_URL,
   TEAM_WHATSAPP_NOTIFY_PHONE,
   buildProspectDeepLink,

@@ -21,6 +21,7 @@ const {
   sendProspectCreatedWhatsApp,
 } = require('./prospectNotifications');
 const { sendReceiptCreatedWhatsApp } = require('./receiptNotifications');
+const { sendReceiptCopyToClient, SMTP_FROM_EMAIL } = require('./receiptCopySend');
 const { sendCleaningAnomalieWhatsApp } = require('./cleaningNotifications');
 const { detectNewCheckIns, sendCheckInValidatedEmail } = require('./checkInNotifications');
 const { notifyTicketAssignee, notifyTicketComment } = require('./ticketNotifications');
@@ -79,6 +80,40 @@ function clampStr(s, max) {
   if (typeof s !== 'string') return '';
   const t = s.trim();
   return t.length > max ? t.slice(0, max) : t;
+}
+
+const MAIN_ADMIN_EMAILS = new Set(['christian.yamepi@gmail.com', 'cyamepi@gmail.com']);
+
+/** Même règle d’accès que Firestore `isAgent()` : staff approuvé uniquement. */
+async function assertStaffCaller(auth) {
+  if (!auth || !auth.uid) {
+    throw new HttpsError('unauthenticated', 'Connexion requise');
+  }
+  const email = String((auth.token && auth.token.email) || '')
+    .trim()
+    .toLowerCase();
+  if (MAIN_ADMIN_EMAILS.has(email)) return;
+
+  const userSnap = await db.collection('users').doc(auth.uid).get();
+  if (userSnap.exists) {
+    const u = userSnap.data() || {};
+    if (u.isApproved === true || u.role === 'admin') return;
+  }
+  if (email) {
+    const authz = await db.collection('authorized_emails').doc(email).get();
+    if (authz.exists) return;
+  }
+  throw new HttpsError('permission-denied', 'Accès staff requis');
+}
+
+async function loadReceiptForCopy(receiptDocId) {
+  const id = clampStr(String(receiptDocId || ''), 80);
+  if (!id) return null;
+  const byId = await db.collection('receipts').doc(id).get();
+  if (byId.exists) return { id: byId.id, data: byId.data() || {} };
+  const q = await db.collection('receipts').where('receiptId', '==', id).limit(1).get();
+  if (!q.empty) return { id: q.docs[0].id, data: q.docs[0].data() || {} };
+  return null;
 }
 
 /**
@@ -192,6 +227,96 @@ exports.submitWebsiteProspect = onCall(
     logger.info(`[submitWebsiteProspect] créé ${ref.id} — ${calendarSlug} — ${startDate}→${endDate}`);
 
     return { ok: true, prospectId: ref.id };
+  }
+);
+
+/**
+ * Staff : envoie une copie PDF du reçu au client.
+ * WhatsApp → téléphone enregistré sur le reçu uniquement.
+ * E-mail → seulement si un e-mail est aussi enregistré.
+ * N’envoie rien à la création du reçu (déclenché par le bouton).
+ */
+exports.sendReceiptCopyToClient = onCall(
+  {
+    region: REGION,
+    cors: [
+      'https://app.yamehome.com',
+      'https://yamehome-appli.vercel.app',
+      'https://cristiano9187.github.io',
+      'http://localhost:3000',
+      'http://127.0.0.1:3000',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ],
+    secrets: [prospectSmtpPass, wahaApiKey],
+    timeoutSeconds: 120,
+    memory: '512MiB',
+    invoker: 'public',
+  },
+  async (request) => {
+    await assertStaffCaller(request.auth);
+
+    const payload = request.data || {};
+    const receiptDocId = clampStr(String(payload.receiptDocId || ''), 80);
+    const pdfBase64 = typeof payload.pdfBase64 === 'string' ? payload.pdfBase64 : '';
+    if (!receiptDocId) {
+      throw new HttpsError('invalid-argument', 'receiptDocId requis');
+    }
+    if (!pdfBase64) {
+      throw new HttpsError('invalid-argument', 'PDF du reçu requis');
+    }
+
+    const loaded = await loadReceiptForCopy(receiptDocId);
+    if (!loaded) {
+      throw new HttpsError('not-found', 'Reçu introuvable');
+    }
+    const data = loaded.data || {};
+    const status = String(data.status || '').toUpperCase();
+    if (status === 'ANNULE' || status === 'ANNULÉ') {
+      throw new HttpsError('failed-precondition', 'Impossible d’envoyer un reçu annulé');
+    }
+
+    let smtp = null;
+    try {
+      const pass = String(prospectSmtpPass.value() || '')
+        .trim()
+        .replace(/\s/g, '');
+      if (pass) smtp = { user: SMTP_FROM_EMAIL, pass };
+    } catch (e) {
+      logger.error('[receiptCopy] lecture secret SMTP impossible', e.message || e);
+    }
+
+    let wahaKey = '';
+    try {
+      wahaKey = String(wahaApiKey.value() || '').trim();
+    } catch (e) {
+      logger.error('[receiptCopy] lecture secret WAHA impossible', e.message || e);
+    }
+
+    logger.info(`[receiptCopy] envoi demandé receipts/${loaded.id} par ${request.auth.uid}`);
+
+    const result = await sendReceiptCopyToClient({
+      data,
+      pdfBase64,
+      wahaBaseUrl: WAHA_SEND_BASE_URL,
+      wahaApiKey: wahaKey,
+      smtp,
+    });
+
+    return {
+      ok: result.ok,
+      reason: result.reason || null,
+      whatsapp: result.whatsapp,
+      email: result.email,
+      destinations: {
+        phone: result.destinations.phone || '',
+        email: result.destinations.email || result.destinations.emailRaw || '',
+        missingPhone: result.destinations.missingPhone,
+        missingEmail: result.destinations.missingEmail,
+        sendWhatsApp: result.destinations.sendWhatsApp,
+        sendEmail: result.destinations.sendEmail,
+      },
+    };
   }
 );
 
