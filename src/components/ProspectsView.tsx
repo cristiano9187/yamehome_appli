@@ -46,10 +46,13 @@ import {
   UserRound,
   Users,
   X,
+  ClipboardList,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import DateRangePicker from './DateRangePicker';
 import ContactPicker from './ContactPicker';
+import ProspectDraftPreparer from './ProspectDraftPreparer';
+import { getEmptyProspect } from '../utils/emptyProspect';
 import { useContactDirectory } from '../hooks/useContactDirectory';
 import {
   contactDisplayName,
@@ -170,35 +173,6 @@ function normalizePhone(raw: string): { tel: string; wa: string } {
   return { tel: international, wa: waDigits };
 }
 
-const getLocalDateString = (date: Date = new Date()) => {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
-
-const getEmptyProspect = (uid: string): Prospect => ({
-  source: 'AUTRE',
-  status: 'NOUVEAU',
-  firstName: '',
-  lastName: '',
-  phone: '',
-  email: '',
-  apartmentName: '',
-  calendarSlug: '',
-  startDate: '',
-  endDate: '',
-  totalStayPrice: 0,
-  guestCount: 1,
-  budget: 0,
-  assignedTo: '',
-  nextFollowUpDate: getLocalDateString(),
-  notes: '',
-  createdAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
-  authorUid: uid,
-});
-
 function getBookingForUnitAndDay(receipts: ReceiptData[], unitSlug: string, dateStr: string) {
   return receipts.find((r) => {
     if (r.status === 'ANNULE') return false;
@@ -222,6 +196,8 @@ export default function ProspectsView({
 }: ProspectsViewProps) {
   const { mergedContacts } = useContactDirectory(true);
   const [prospects, setProspects] = useState<Prospect[]>([]);
+  const [prospectsReadable, setProspectsReadable] = useState(true);
+  const [draftOpen, setDraftOpen] = useState(false);
   const [receipts, setReceipts] = useState<ReceiptData[]>([]);
   const [loadingProspects, setLoadingProspects] = useState(true);
   const [loadingReceipts, setLoadingReceipts] = useState(true);
@@ -270,10 +246,12 @@ export default function ProspectsView({
       (snapshot) => {
         const data = snapshot.docs.map((item) => ({ id: item.id, ...item.data() })) as Prospect[];
         setProspects(data);
+        setProspectsReadable(true);
         setLoadingProspects(false);
       },
       (error) => {
         console.error('Error loading prospects:', error);
+        setProspectsReadable(false);
         setLoadingProspects(false);
         onAlert('Impossible de charger les prospects (droits Firestore ou connexion).', 'error');
       }
@@ -807,6 +785,14 @@ export default function ProspectsView({
           </div>
           <button
             type="button"
+            onClick={() => setDraftOpen(true)}
+            className="inline-flex items-center gap-2 bg-white border border-gray-200 hover:bg-gray-50 text-gray-800 rounded-xl px-4 py-2.5 text-[10px] font-black uppercase tracking-widest shrink-0"
+          >
+            <ClipboardList size={14} />
+            Brouillon
+          </button>
+          <button
+            type="button"
             onClick={() => openNewProspectForm()}
             className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl px-4 py-2.5 text-[10px] font-black uppercase tracking-widest shrink-0"
           >
@@ -1069,6 +1055,15 @@ export default function ProspectsView({
         </table>
       </div>
       )}
+
+      <ProspectDraftPreparer
+        open={draftOpen}
+        onClose={() => setDraftOpen(false)}
+        authorUid={userProfile?.uid || ''}
+        prospects={prospects}
+        prospectsReadable={prospectsReadable}
+        allowedApartments={allowedApartmentsList}
+      />
 
       <AnimatePresence>
         {formOpen && (
