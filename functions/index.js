@@ -19,6 +19,7 @@ const {
   sendProspectCreatedEmail,
   sendProspectConfirmationEmail,
   sendProspectCreatedWhatsApp,
+  prospectCreatedNotificationPlan,
 } = require('./prospectNotifications');
 const { sendReceiptCreatedWhatsApp } = require('./receiptNotifications');
 const { sendReceiptCopyToClient, SMTP_FROM_EMAIL } = require('./receiptCopySend');
@@ -32,6 +33,7 @@ const { handleWhatsAppAdminNote } = require('./whatsappAdminNote');
 const { handleWhatsAppProspectContext } = require('./whatsappProspectContext');
 const { handleWhatsAppMediaProofExtract } = require('./whatsappMediaProofExtract');
 const { handleWhatsAppReceiptLookup } = require('./whatsappReceiptLookup');
+const { handleWhatsAppProspectSave } = require('./whatsappProspectSave');
 const {
   ALLOWED_CALENDAR_SLUGS,
   resolveApartmentName,
@@ -489,6 +491,35 @@ exports.whatsappReceiptLookup = onRequest(
 );
 
 /**
+ * Create a WHATSAPP prospect for the n8n bot.
+ * POST JSON — auth X-Yamehome-Key (same secret as the other whatsapp* HTTP functions).
+ * Writes prospects only. Does not send the client confirmation email.
+ */
+exports.whatsappProspectSave = onRequest(
+  {
+    region: REGION,
+    secrets: [whatsappProspectLookupKey],
+    cors: true,
+    invoker: 'public',
+  },
+  async (req, res) => {
+    if (req.method === 'OPTIONS') {
+      res.status(204).send('');
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    try {
+      const key = whatsappProspectLookupKey.value();
+      const result = await handleWhatsAppProspectSave(db, req, key);
+      res.status(result.status).json(result.body);
+    } catch (e) {
+      logger.error('[whatsappProspectSave] handler', e.message || e);
+      res.status(500).json({ ok: false, error: 'internal' });
+    }
+  }
+);
+
+/**
  * Extraction structurée (Gemini vision) d’une image/PDF pour preuve de paiement — appelée depuis n8n après Evolution getBase64.
  * POST JSON : mimeType, base64, caption?, filename? — auth X-Yamehome-Key (même secret que whatsappProspectFeed).
  */
@@ -521,8 +552,9 @@ exports.whatsappMediaProofExtract = onRequest(
 );
 
 /**
- * Email + WhatsApp à chaque création de document dans `prospects` (app agent ou site web).
+ * Email + WhatsApp à chaque création de document dans `prospects` (app agent, site web, bot WhatsApp).
  * WhatsApp équipe → +237657507671 via WAHA (même secret que tickets).
+ * Confirmation client : inchangée pour staff / site ; ignorée si authorUid = yamehome-whatsapp-bot.
  */
 exports.onProspectCreatedSendEmail = onDocumentCreated(
   {
@@ -541,6 +573,7 @@ exports.onProspectCreatedSendEmail = onDocumentCreated(
     }
     const prospectId = event.params.prospectId;
     const data = snap.data();
+    const notifyPlan = prospectCreatedNotificationPlan(data);
 
     let pass = '';
     try {
@@ -556,31 +589,37 @@ exports.onProspectCreatedSendEmail = onDocumentCreated(
         pass: String(pass).trim().replace(/\s/g, ''),
       };
 
-      try {
-        await sendProspectCreatedEmail({
-          db,
-          adminApp: app,
-          prospectId,
-          data,
-          smtp: smtpCredentials,
-          to: PROSPECT_NOTIFY_EMAIL,
-        });
-      } catch (e) {
-        logger.error(
-          '[prospectEmail] envoi notification interne échoué (prospect créé quand même)',
-          e.message || e,
-          e.stack
-        );
+      if (notifyPlan.sendTeamEmail) {
+        try {
+          await sendProspectCreatedEmail({
+            db,
+            adminApp: app,
+            prospectId,
+            data,
+            smtp: smtpCredentials,
+            to: PROSPECT_NOTIFY_EMAIL,
+          });
+        } catch (e) {
+          logger.error(
+            '[prospectEmail] envoi notification interne échoué (prospect créé quand même)',
+            e.message || e,
+            e.stack
+          );
+        }
       }
 
-      try {
-        await sendProspectConfirmationEmail({
-          prospectId,
-          data,
-          smtp: smtpCredentials,
-        });
-      } catch (e) {
-        logger.error('[prospectEmail] envoi confirmation prospect échoué', e.message || e, e.stack);
+      if (notifyPlan.sendClientConfirmation) {
+        try {
+          await sendProspectConfirmationEmail({
+            prospectId,
+            data,
+            smtp: smtpCredentials,
+          });
+        } catch (e) {
+          logger.error('[prospectEmail] envoi confirmation prospect échoué', e.message || e, e.stack);
+        }
+      } else {
+        logger.info(`[prospectConfirmEmail] skipped for bot-created prospects/${prospectId}`);
       }
     }
 
@@ -590,15 +629,17 @@ exports.onProspectCreatedSendEmail = onDocumentCreated(
     } catch (_) {
       /* WhatsApp optionnel si secret absent */
     }
-    try {
-      await sendProspectCreatedWhatsApp({
-        prospectId,
-        data,
-        wahaBaseUrl: WAHA_SEND_BASE_URL,
-        wahaApiKey: wahaKey,
-      });
-    } catch (e) {
-      logger.error('[prospectWhatsApp] envoi échoué (prospect créé quand même)', e.message || e, e.stack);
+    if (notifyPlan.sendTeamWhatsApp) {
+      try {
+        await sendProspectCreatedWhatsApp({
+          prospectId,
+          data,
+          wahaBaseUrl: WAHA_SEND_BASE_URL,
+          wahaApiKey: wahaKey,
+        });
+      } catch (e) {
+        logger.error('[prospectWhatsApp] envoi échoué (prospect créé quand même)', e.message || e, e.stack);
+      }
     }
   }
 );

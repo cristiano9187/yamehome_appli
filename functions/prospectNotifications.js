@@ -20,6 +20,31 @@ const {
 /** Doit rester aligné avec submitWebsiteProspect (index.js). */
 const WEBSITE_PROSPECT_AUTHOR_UID = 'yamehome-site-public';
 
+/** Prospects created by the n8n WhatsApp save function. Keep in sync with whatsappProspectSave.js. */
+const WHATSAPP_BOT_AUTHOR_UID = 'yamehome-whatsapp-bot';
+
+/**
+ * Client confirmation email is sent for staff and website creates.
+ * Bot-created prospects skip it even when `email` is set.
+ * Team email and team WhatsApp stay on the existing create trigger.
+ *
+ * @param {Record<string, unknown>} data
+ */
+function shouldSendProspectClientConfirmation(data) {
+  return String((data && data.authorUid) || '') !== WHATSAPP_BOT_AUTHOR_UID;
+}
+
+/**
+ * @param {Record<string, unknown>} data
+ */
+function prospectCreatedNotificationPlan(data) {
+  return {
+    sendTeamEmail: true,
+    sendTeamWhatsApp: true,
+    sendClientConfirmation: shouldSendProspectClientConfirmation(data || {}),
+  };
+}
+
 /** Destinataire alerte WhatsApp nouvelle pré-réservation / prospect. */
 const PROSPECT_WHATSAPP_NOTIFY_PHONE = TEAM_WHATSAPP_NOTIFY_PHONE;
 
@@ -668,4 +693,7 @@ module.exports = {
   buildProspectCreatedWhatsAppText,
   PROSPECT_WHATSAPP_NOTIFY_PHONE,
   WEBSITE_PROSPECT_AUTHOR_UID,
+  WHATSAPP_BOT_AUTHOR_UID,
+  shouldSendProspectClientConfirmation,
+  prospectCreatedNotificationPlan,
 };

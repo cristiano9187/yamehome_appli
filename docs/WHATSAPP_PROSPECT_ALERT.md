@@ -2,7 +2,7 @@
 
 Quand un document est créé dans Firestore `prospects`, la Cloud Function **`onProspectCreatedSendEmail`** :
 
-1. Envoie l’**email** interne + confirmation client (inchangé).
+1. Envoie l’**email** interne. La confirmation client part si `prospect.email` est valide, sauf pour les fiches créées par `whatsappProspectSave` (`authorUid: yamehome-whatsapp-bot`).
 2. Envoie un **WhatsApp** court à **+237 657 507 671** via **WAHA**.
 
 ## Canal
