@@ -10,6 +10,7 @@
 
 const crypto = require('crypto');
 const { logger } = require('firebase-functions');
+const { resolveProspectQuotedRate } = require('./prospectQuotedRate');
 
 const MAX_IN_QUERY = 10;
 const MAX_RESULTS = 25;
@@ -174,6 +175,7 @@ async function lookupProspects(db, q) {
 
 function sanitizeProspectRow(row) {
   const n = (x) => (x === undefined || x === null ? '' : x);
+  const quoted = resolveProspectQuotedRate(row);
   return {
     id: n(row.id),
     firstName: n(row.firstName),
@@ -185,6 +187,9 @@ function sanitizeProspectRow(row) {
     calendarSlug: n(row.calendarSlug),
     source: n(row.source),
     totalStayPrice: row.totalStayPrice != null ? Number(row.totalStayPrice) : null,
+    nightlyRate: quoted.nightlyRate,
+    lodgingTotal: quoted.lodgingTotal,
+    deposit: quoted.deposit,
     guestCount: row.guestCount != null ? Number(row.guestCount) : null,
     budget: row.budget != null ? Number(row.budget) : null,
   };

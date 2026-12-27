@@ -25,6 +25,8 @@ does not write `public_calendar`, and does not send a receipt copy.
 | `notes` | no | |
 
 Saved document: `source: WHATSAPP`, `status: NOUVEAU`, `authorUid: yamehome-whatsapp-bot`.
+`totalStayPrice` is the quoted stay (nights × nightly rate). The deposit is not added into that amount.
+Older fiches that stored night plus deposit are still displayed with the nightly rate and the deposit apart.
 
 ## Occupancy and duplicates
 

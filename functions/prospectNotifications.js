@@ -16,6 +16,7 @@ const {
   TEAM_WHATSAPP_NOTIFY_PHONE,
   buildProspectDeepLink,
 } = require('./wahaClient');
+const { resolveProspectQuotedRate } = require('./prospectQuotedRate');
 
 /** Doit rester aligné avec submitWebsiteProspect (index.js). */
 const WEBSITE_PROSPECT_AUTHOR_UID = 'yamehome-site-public';
@@ -202,8 +203,12 @@ async function sendProspectCreatedEmail({ db, adminApp, prospectId, data, smtp, 
   const startDate = String(data.startDate || '').trim() || '—';
   const endDate = String(data.endDate || '').trim() || '—';
   const guests = data.guestCount != null ? String(data.guestCount) : '—';
-  const price = formatMoneyXaf(data.totalStayPrice);
-  const budget = data.budget != null && data.budget !== '' ? formatMoneyXaf(data.budget) : '—';
+  const quoted = resolveProspectQuotedRate(data);
+  const nightlyRate = quoted.nightlyRate != null ? formatMoneyXaf(quoted.nightlyRate) : '—';
+  const lodgingTotal = quoted.lodgingTotal != null ? formatMoneyXaf(quoted.lodgingTotal) : '—';
+  const deposit = quoted.deposit != null ? formatMoneyXaf(quoted.deposit) : '—';
+  const budgetAmount = data.budget != null && data.budget !== '' ? Number(data.budget) : 0;
+  const budget = budgetAmount > 0 ? formatMoneyXaf(budgetAmount) : '—';
   const assignedTo = String(data.assignedTo || '').trim() || '—';
   const nextFollowUp = String(data.nextFollowUpDate || '').trim() || '—';
   const notes = String(data.notes || '').trim() || '—';
@@ -232,8 +237,10 @@ async function sendProspectCreatedEmail({ db, adminApp, prospectId, data, smtp, 
     `Arrivée : ${startDate}`,
     `Départ : ${endDate}`,
     `Personnes : ${guests}`,
+    `Tarif nuit : ${nightlyRate}`,
+    `Prix séjour hors caution : ${lodgingTotal}`,
+    `Caution : ${deposit}`,
     `Budget indicatif : ${budget}`,
-    `Prix séjour (si renseigné) : ${price}`,
     `Assigné à : ${assignedTo}`,
     `Prochaine relance : ${nextFollowUp}`,
     '',
@@ -258,8 +265,10 @@ async function sendProspectCreatedEmail({ db, adminApp, prospectId, data, smtp, 
     kvRow('Unité', `<span style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;">${escapeHtml(unit)}</span>`) +
     kvRow('Dates', `<strong>${escapeHtml(startDate)}</strong> → <strong>${escapeHtml(endDate)}</strong>`) +
     kvRow('Personnes', escapeHtml(guests)) +
+    kvRow('Tarif nuit', `<strong>${escapeHtml(nightlyRate)}</strong>`) +
+    kvRow('Prix séjour hors caution', escapeHtml(lodgingTotal)) +
+    kvRow('Caution', escapeHtml(deposit)) +
     kvRow('Budget indicatif', escapeHtml(budget)) +
-    kvRow('Prix séjour', `<strong>${escapeHtml(price)}</strong>`) +
     kvRow('Assigné à', escapeHtml(assignedTo)) +
     kvRow('Prochaine relance', escapeHtml(nextFollowUp));
 
@@ -362,7 +371,8 @@ async function sendProspectConfirmationEmail({ prospectId, data, smtp }) {
   const startDate = String(data.startDate || '').trim() || '—';
   const endDate = String(data.endDate || '').trim() || '—';
   const guests = data.guestCount != null ? String(data.guestCount) : '1';
-  const price = formatMoneyXaf(data.totalStayPrice);
+  const quoted = resolveProspectQuotedRate(data);
+  const price = quoted.lodgingTotal != null ? formatMoneyXaf(quoted.lodgingTotal) : formatMoneyXaf(data.totalStayPrice);
   const shortRef = prospectId.slice(0, 8).toUpperCase();
 
   const subject = `[YameHome] Confirmation de pré-réservation / Booking confirmation — Réf. ${shortRef}`;
@@ -489,7 +499,7 @@ async function sendProspectConfirmationEmail({ prospectId, data, smtp }) {
                 </td>
                 <td style="padding:12px 18px;vertical-align:top;background:#f9fafb;">
                   <span style="font-size:18px;font-weight:800;color:#134e4a;">${escapeHtml(price)}</span>
-                  <br/><span style="font-size:10px;color:#9ca3af;">(caution incluse / deposit included)</span>
+                  <br/><span style="font-size:10px;color:#9ca3af;">(hors caution / excluding deposit)</span>
                 </td>
               </tr>` : ''}
             </table>
@@ -614,10 +624,13 @@ function buildProspectCreatedWhatsAppText(prospectId, data) {
   const endDate = String(data.endDate || '').trim() || '—';
   const sourceKey = String(data.source || '');
   const source = SOURCE_LABELS[sourceKey] || sourceKey || '—';
+  const quoted = resolveProspectQuotedRate(data);
   const price =
-    data.totalStayPrice != null && data.totalStayPrice !== ''
-      ? formatMoneyXaf(data.totalStayPrice)
-      : null;
+    quoted.nightlyRate != null
+      ? formatMoneyXaf(quoted.nightlyRate)
+      : data.totalStayPrice != null && data.totalStayPrice !== ''
+        ? formatMoneyXaf(data.totalStayPrice)
+        : null;
   const shortId = String(prospectId || '').slice(0, 8) || '—';
   const link = buildProspectDeepLink(prospectId);
 
@@ -628,7 +641,8 @@ function buildProspectCreatedWhatsAppText(prospectId, data) {
     `${startDate} → ${endDate}`,
     `Client : ${client}`,
     `Tél : ${phone}`,
-    price ? `Montant : ${price}` : null,
+    price ? `Tarif nuit : ${price}` : null,
+    quoted.deposit != null ? `Caution : ${formatMoneyXaf(quoted.deposit)}` : null,
     `Source : ${source}`,
     `Réf. : ${shortId}`,
     ``,

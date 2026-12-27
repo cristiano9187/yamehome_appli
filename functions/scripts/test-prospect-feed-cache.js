@@ -85,7 +85,7 @@ _resetFeedCacheForTests();
       status: 'NOUVEAU',
       startDate: '2026-12-24',
       endDate: '2026-12-26',
-      totalStayPrice: 44000,
+      totalStayPrice: 39000,
       guestCount: 2,
       budget: 0,
       createdAt: '2026-12-01T10:00:00.000Z',
@@ -109,12 +109,43 @@ _resetFeedCacheForTests();
   assert.strictEqual(row.source, 'SITE_WEB');
   assert.strictEqual(row.startDate, '2026-12-24');
   assert.strictEqual(row.endDate, '2026-12-26');
-  assert.strictEqual(row.totalStayPrice, 44000);
+  assert.strictEqual(row.totalStayPrice, 39000);
+  assert.strictEqual(row.nightlyRate, 17000, 'feed exposes the quoted nightly rate');
+  assert.strictEqual(row.lodgingTotal, 34000);
+  assert.strictEqual(row.deposit, 5000);
   assert.strictEqual(row.guestCount, 2);
   assert.strictEqual(row.budget, 0);
+  assert.notStrictEqual(row.nightlyRate, row.budget, 'budget 0 is not the only price');
   assert.strictEqual(row.createdAt, '2026-12-01T10:00:00.000Z');
   assert.strictEqual(row.updatedAt, '2026-12-01T10:00:00.000Z');
   assert.strictEqual(row.notes, undefined, 'notes stay omitted');
+
+  _resetFeedCacheForTests();
+  const oneNightDb = fakeDb([
+    {
+      id: 'p-matera-one-night',
+      firstName: 'Christian',
+      lastName: 'Yamepi',
+      phone: '698553168',
+      apartmentName: 'MATERA YAMEHOME - CHAMBRE STANDARD',
+      calendarSlug: 'matera-chambre-a',
+      source: 'WHATSAPP',
+      status: 'NOUVEAU',
+      startDate: '2026-12-30',
+      endDate: '2026-12-31',
+      totalStayPrice: 22000,
+      budget: 0,
+      createdAt: '2026-12-27T22:38:59.549Z',
+      updatedAt: '2026-12-27T22:38:59.549Z',
+    },
+  ]);
+  const oneNight = await handleWhatsAppProspectFeed(oneNightDb, fakeReq(), TEST_KEY);
+  const oneNightRow = oneNight.body.prospects[0];
+  assert.strictEqual(oneNightRow.nightlyRate, 17000, 'one-night Matera standard shows 17000');
+  assert.strictEqual(oneNightRow.lodgingTotal, 17000);
+  assert.strictEqual(oneNightRow.deposit, 5000);
+  assert.strictEqual(oneNightRow.budget, 0);
+  assert.notStrictEqual(oneNightRow.nightlyRate, oneNightRow.budget);
   _resetFeedCacheForTests();
   console.log('OK test-prospect-feed-cache');
 })().catch((err) => {

@@ -13,7 +13,11 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Prospect, ProspectSource, ProspectStatus, ReceiptData, UserProfile } from '../types';
-import { SITE_MAPPING, TARIFS } from '../constants';
+import { SITE_MAPPING, TARIFS, formatCurrency } from '../constants';
+import {
+  formatProspectQuotedRateLines,
+  resolveProspectQuotedRate,
+} from '../utils/prospectQuotedRate';
 import { getReceiptSegments } from '../utils/receiptSegments';
 import {
   apartmentNameForUnitSlug,
@@ -1236,11 +1240,29 @@ export default function ProspectsView({
                   endDate={formData.endDate || ''}
                   onChange={(start, end) => setFormData((p) => ({ ...p, startDate: start, endDate: end }))}
                 />
+                {(() => {
+                  const quoted = resolveProspectQuotedRate(formData);
+                  const lines = formatProspectQuotedRateLines(quoted);
+                  if (!lines.length) return null;
+                  return (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 space-y-0.5">
+                      {lines.map((line) => (
+                        <p key={line} className="text-xs font-bold text-amber-950">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  );
+                })()}
                 <input
                   type="number"
                   className="w-full bg-yellow-50 border border-yellow-200 rounded-xl p-3 text-xs"
-                  placeholder="Prix total séjour (optionnel)"
-                  value={formData.totalStayPrice || ''}
+                  placeholder="Prix séjour hors caution (optionnel)"
+                  value={
+                    resolveProspectQuotedRate(formData).lodgingTotal ||
+                    formData.totalStayPrice ||
+                    ''
+                  }
                   onChange={(e) => setFormData((p) => ({ ...p, totalStayPrice: parseFloat(e.target.value) || 0 }))}
                 />
                 <textarea
@@ -1456,6 +1478,27 @@ export default function ProspectsView({
                           {prospect.calendarSlug ? ` · ${prospect.calendarSlug}` : ''}
                         </p>
                       )}
+                      {(() => {
+                        const quoted = resolveProspectQuotedRate(prospect);
+                        if (quoted.nightlyRate == null) return null;
+                        return (
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 space-y-0.5">
+                            <p className="text-xs font-black text-amber-950">
+                              Tarif nuit : {formatCurrency(quoted.nightlyRate)}
+                            </p>
+                            {quoted.lodgingTotal != null && quoted.nights > 1 ? (
+                              <p className="text-[11px] font-bold text-amber-900">
+                                Séjour hors caution : {formatCurrency(quoted.lodgingTotal)}
+                              </p>
+                            ) : null}
+                            {quoted.deposit != null ? (
+                              <p className="text-[11px] font-bold text-amber-800">
+                                Caution : {formatCurrency(quoted.deposit)}
+                              </p>
+                            ) : null}
+                          </div>
+                        );
+                      })()}
                       {(() => {
                         const clean = stripProformaDraftFromNotes(prospect.notes || '').cleanNotes;
                         return clean ? (

@@ -9,6 +9,7 @@
 
 const crypto = require('crypto');
 const { logger } = require('firebase-functions');
+const { resolveProspectQuotedRate } = require('./prospectQuotedRate');
 
 const MAX_DOCS = 300;
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -18,6 +19,7 @@ let feedCache = null;
 
 function mapProspectDoc(doc) {
   const d = doc.data() || {};
+  const quoted = resolveProspectQuotedRate(d);
   return {
     id: doc.id,
     firstName: d.firstName != null ? String(d.firstName) : '',
@@ -32,6 +34,9 @@ function mapProspectDoc(doc) {
     endDate: d.endDate != null ? String(d.endDate) : '',
     totalStayPrice:
       d.totalStayPrice != null && d.totalStayPrice !== '' ? Number(d.totalStayPrice) : null,
+    nightlyRate: quoted.nightlyRate,
+    lodgingTotal: quoted.lodgingTotal,
+    deposit: quoted.deposit,
     guestCount: d.guestCount != null && d.guestCount !== '' ? Number(d.guestCount) : null,
     budget: d.budget != null && d.budget !== '' ? Number(d.budget) : null,
     createdAt: d.createdAt != null ? String(d.createdAt) : '',

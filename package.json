@@ -10,6 +10,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test:cleaning-compte-rendu": "npx --yes tsx scripts/test-cleaning-compte-rendu.mjs",
+    "test:prospect-quoted-rate": "npx --yes tsx scripts/test-prospect-quoted-rate.mjs",
     "signature:process": "node scripts/process-signature.mjs",
     "deploy:functions-prospect-email": "firebase deploy --only functions:archive:onProspectCreatedSendEmail",
     "deploy:functions-receipt-whatsapp": "firebase deploy --only functions:archive:onReceiptCreatedSendWhatsApp",
