@@ -49,5 +49,5 @@ Sans clé valide → `401`. Ne partagez jamais la clé dans le dépôt ; utilise
 Pour l’assistant WhatsApp (n8n), le workflow peut appeler **`whatsappProspectFeed`** : liste récente des fiches `prospects` (même auth `X-Yamehome-Key`), injectée dans le prompt sous forme de JSON.
 
 - **Déploiement** : `npm run deploy:functions-whatsapp-prospect-feed`
-- **Champs exposés** : identité, logement, slug, `source`, dates, **`totalStayPrice`**, capacité, budget, horodatages — sans `notes` ni `status` (évite le bruit / données fragiles dans le prompt).
+- **Champs exposés** : identité, logement, slug, `source`, `status`, dates, **`totalStayPrice`**, capacité, budget, horodatages — sans `notes` (évite le bruit / données fragiles dans le prompt).
 - **Côté prompt** : quand une ligne CRM a **`totalStayPrice` > 0**, c’est le montant total du séjour en FCFA (notamment pour BOOKING / OTA) ; le modèle ne doit pas le remplacer par le tarif catalogue.

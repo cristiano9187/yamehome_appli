@@ -279,6 +279,43 @@ async function findOpenProspectsForPhone(db, phone) {
     );
 }
 
+function ymdOrEmpty(value) {
+  const raw = String(value || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : '';
+}
+
+/** Half-open stay windows [start, end) overlap when each start is before the other end. */
+function stayDatesOverlap(startA, endA, startB, endB) {
+  const aStart = ymdOrEmpty(startA);
+  const aEnd = ymdOrEmpty(endA);
+  const bStart = ymdOrEmpty(startB);
+  const bEnd = ymdOrEmpty(endB);
+  if (!aStart || !aEnd || !bStart || !bEnd) return false;
+  return aStart < bEnd && bStart < aEnd;
+}
+
+/**
+ * Same lodging: calendarSlug when the existing prospect has one; otherwise apartment.
+ * Incoming save always has a resolved calendarSlug.
+ */
+function sameProspectLodging(existing, incoming) {
+  const existingSlug = clampStr(String(existing.calendarSlug || ''), 80).toLowerCase();
+  const incomingSlug = clampStr(String(incoming.calendarSlug || ''), 80).toLowerCase();
+  if (existingSlug) {
+    return Boolean(incomingSlug) && existingSlug === incomingSlug;
+  }
+  const existingApt = normalizeLabel(existing.apartmentName || existing.apartment || '');
+  const incomingApt = normalizeLabel(incoming.apartmentName || incoming.apartment || '');
+  return Boolean(existingApt && incomingApt && existingApt === incomingApt);
+}
+
+function isDuplicateOpenStay(existing, incoming) {
+  return (
+    sameProspectLodging(existing, incoming) &&
+    stayDatesOverlap(existing.startDate, existing.endDate, incoming.startDate, incoming.endDate)
+  );
+}
+
 function readBody(req) {
   return req.body && typeof req.body === 'object' ? req.body : {};
 }
@@ -388,10 +425,23 @@ async function handleWhatsAppProspectSave(db, req, expectedKey) {
     logger.error('[whatsappProspectSave] prospect lookup failed', e.message || e);
     return refuse(503, REFUSAL.LOOKUP_UNAVAILABLE, 'prospect lookup unavailable');
   }
-  if (openProspects.length) {
-    return refuse(409, REFUSAL.DUPLICATE_OPEN_PROSPECT, 'open prospect already exists for this phone', {
-      prospectIds: openProspects.map((p) => p.id),
-    });
+  const duplicateProspects = openProspects.filter((row) =>
+    isDuplicateOpenStay(row, {
+      calendarSlug: unit.calendarSlug,
+      apartmentName: unit.apartmentName,
+      startDate,
+      endDate,
+    })
+  );
+  if (duplicateProspects.length) {
+    return refuse(
+      409,
+      REFUSAL.DUPLICATE_OPEN_PROSPECT,
+      'open prospect already exists for this phone, lodging, and stay',
+      {
+        prospectIds: duplicateProspects.map((p) => p.id),
+      }
+    );
   }
 
   const rate = getRateForApartment(unit.apartmentName, nights);
@@ -455,4 +505,7 @@ module.exports = {
   phoneMatchKey,
   eventOccupiesStay,
   candidateUnitsForApartment,
+  stayDatesOverlap,
+  sameProspectLodging,
+  isDuplicateOpenStay,
 };

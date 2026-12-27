@@ -33,7 +33,10 @@ Stay nights are half-open `[startDate, endDate)`. A staff block stored with `sta
 counts as that night. Save happens only when the verdict is `LIBRE`.
 
 An open prospect (`NOUVEAU`, `A_RELANCER`, `EN_NEGOCIATION`) with the same phone
-(last 9 digits) is refused.
+(last 9 digits) is refused only when it is the same lodging and the stay dates
+overlap. Lodging is `calendarSlug` when the existing prospect has one, otherwise
+`apartmentName`. Stay nights are half-open `[startDate, endDate)`. An older open
+prospect for another lodging or non-overlapping dates does not block the save.
 
 ## Refusal codes
 
@@ -45,7 +48,7 @@ An open prospect (`NOUVEAU`, `A_RELANCER`, `EN_NEGOCIATION`) with the same phone
 | `AMBIGUOUS_UNIT` | 400 | unit cannot be identified uniquely |
 | `INVALID_DATES` | 400 | bad range or start in the past |
 | `NOT_LIBRE` | 409 | `public_calendar` is occupied or blocked (`occupancy`: `OCCUPE` or `BLOQUE`) |
-| `DUPLICATE_OPEN_PROSPECT` | 409 | open prospect already exists for this phone |
+| `DUPLICATE_OPEN_PROSPECT` | 409 | open prospect already exists for this phone, same lodging, and overlapping stay |
 | `CALENDAR_UNAVAILABLE` | 503 | `public_calendar` could not be read |
 | `LOOKUP_UNAVAILABLE` | 503 | open-prospect lookup failed |
 
