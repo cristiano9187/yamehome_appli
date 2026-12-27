@@ -110,9 +110,49 @@ const FREE_BODY = {
     assert.strictEqual(saved.calendarSlug, 'matera-deluxe');
     assert.strictEqual(saved.lastName, 'Mbarga');
     assert.ok(saved.totalStayPrice > 0);
+    assert.strictEqual(saved.budget, 0);
     assert.deepStrictEqual([...db.state.collectionsTouched].sort(), ['prospects', 'public_calendar']);
     assert.ok(!db.state.collectionsTouched.has('receipts'));
     assert.ok(!db.state.collectionsTouched.has('blocked_dates'));
+  }
+
+  {
+    const db = fakeDb();
+    const materaStandardOneNight = {
+      lastName: 'Yamepi',
+      firstName: 'Christian',
+      phone: '+237 698 55 31 68',
+      apartment: 'MATERA YAMEHOME - CHAMBRE STANDARD',
+      calendarSlug: 'matera-chambre-a',
+      startDate: '2027-12-30',
+      endDate: '2027-12-31',
+    };
+    const result = await handleWhatsAppProspectSave(
+      db,
+      fakeReq({ body: materaStandardOneNight }),
+      TEST_KEY
+    );
+    assert.strictEqual(result.status, 200, 'one-night Matera standard must save');
+    const saved = db.state.writes[0].payload;
+    assert.strictEqual(saved.calendarSlug, 'matera-chambre-a');
+    assert.strictEqual(saved.apartmentName, 'MATERA YAMEHOME - CHAMBRE STANDARD');
+    assert.strictEqual(
+      saved.totalStayPrice,
+      17000,
+      'stay price is the quoted night, without the 5000 deposit'
+    );
+    assert.notStrictEqual(saved.totalStayPrice, 22000, 'deposit must not be folded into the stay price');
+    const { resolveProspectQuotedRate } = require('../prospectQuotedRate');
+    const quoted = resolveProspectQuotedRate(saved);
+    assert.strictEqual(quoted.nightlyRate, 17000, 'nightly rate 17000 is visible');
+    assert.strictEqual(quoted.lodgingTotal, 17000);
+    assert.strictEqual(quoted.deposit, 5000);
+    assert.strictEqual(saved.budget, 0);
+    assert.notStrictEqual(
+      quoted.nightlyRate,
+      saved.budget,
+      'budget 0 is not left as the only price'
+    );
   }
 
   {

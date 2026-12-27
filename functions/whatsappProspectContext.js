@@ -13,6 +13,7 @@ const {
   findProspectsByWaPhone,
   allPhoneKeysFromPayload,
 } = require('./whatsappPhoneUtils');
+const { resolveProspectQuotedRate } = require('./prospectQuotedRate');
 
 function verifyKey(req, expectedKey) {
   const expected = String(expectedKey || '').trim();
@@ -29,6 +30,7 @@ function verifyKey(req, expectedKey) {
 }
 
 function sanitize(row) {
+  const quoted = resolveProspectQuotedRate(row);
   return {
     id: row.id,
     firstName: String(row.firstName || ''),
@@ -45,6 +47,9 @@ function sanitize(row) {
       row.totalStayPrice != null && row.totalStayPrice !== ''
         ? Number(row.totalStayPrice)
         : null,
+    nightlyRate: quoted.nightlyRate,
+    lodgingTotal: quoted.lodgingTotal,
+    deposit: quoted.deposit,
     notes: String(row.notes || '').slice(0, 4000),
     convertedReceiptId: String(row.convertedReceiptId || ''),
     updatedAt: String(row.updatedAt || ''),

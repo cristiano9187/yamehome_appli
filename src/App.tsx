@@ -65,6 +65,7 @@ import {
   stripProformaDraftFromNotes,
   type ProformaProspectDraft,
 } from './utils/proformaProspectDraft';
+import { resolveProspectQuotedRate } from './utils/prospectQuotedRate';
 import { syncReceiptCashMovements } from './utils/syncReceiptCashMovements';
 import { archivePastReservations, populatePublicCalendar } from './utils/archiveManager';
 import {
@@ -1958,7 +1959,9 @@ export default function App() {
 
     const apartmentData = live.apartmentName ? TARIFS[live.apartmentName] : undefined;
     const finalSlug = live.calendarSlug || (apartmentData?.units?.length === 1 ? apartmentData.units[0] : '');
-    const hasTotalStayPrice = !!live.totalStayPrice && live.totalStayPrice > 0;
+    const quoted = resolveProspectQuotedRate(live);
+    const lodgingFromProspect = quoted.lodgingTotal || live.totalStayPrice || 0;
+    const hasTotalStayPrice = lodgingFromProspect > 0;
     const isProforma = mode === 'proforma';
 
     const customFromDraft = draft?.isCustomRate
@@ -1987,7 +1990,7 @@ export default function App() {
       endDate: live.endDate || '',
       isCustomRate: useCustom,
       customLodgingTotal: useCustom
-        ? (customFromDraft || live.totalStayPrice || 0)
+        ? (customFromDraft || lodgingFromProspect || 0)
         : 0,
       isNegotiatedRate: !!draft?.isNegotiatedRate,
       negotiatedPricePerNight: Number(draft?.negotiatedPricePerNight) || 0,

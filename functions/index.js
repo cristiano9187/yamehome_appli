@@ -191,7 +191,7 @@ exports.submitWebsiteProspect = onCall(
       throw new HttpsError('failed-precondition', 'Impossible de calculer le tarif');
     }
 
-    const totalStayPrice = nights * rate.prix + rate.caution;
+    const totalStayPrice = nights * rate.prix;
 
     const nowIso = new Date().toISOString();
     const nextFollowUpDate = tomorrowYmdDouala();

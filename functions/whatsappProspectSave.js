@@ -15,9 +15,9 @@ const {
   TARIFS,
   ALLOWED_CALENDAR_SLUGS,
   countNights,
-  getRateForApartment,
   tomorrowYmdDouala,
 } = require('./pricing');
+const { lodgingStayPrice } = require('./prospectQuotedRate');
 
 const WHATSAPP_BOT_AUTHOR_UID = 'yamehome-whatsapp-bot';
 const OPEN_PROSPECT_STATUSES = ['NOUVEAU', 'A_RELANCER', 'EN_NEGOCIATION'];
@@ -444,8 +444,8 @@ async function handleWhatsAppProspectSave(db, req, expectedKey) {
     );
   }
 
-  const rate = getRateForApartment(unit.apartmentName, nights);
-  const totalStayPrice = rate.prix > 0 ? nights * rate.prix + rate.caution : 0;
+  // Quoted night × nights. Deposit stays on the tariff, not inside totalStayPrice.
+  const totalStayPrice = lodgingStayPrice(unit.apartmentName, nights);
   const nowIso = new Date().toISOString();
   const payload = {
     source: 'WHATSAPP',
