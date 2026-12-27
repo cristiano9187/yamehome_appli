@@ -160,6 +160,10 @@ const FREE_BODY = {
           phone: '698557489',
           status: 'EN_NEGOCIATION',
           lastName: 'Mbarga',
+          calendarSlug: 'matera-deluxe',
+          apartmentName: 'MATERA YAMEHOME - APPARTEMENT DELUXE',
+          startDate: '2027-01-11',
+          endDate: '2027-01-14',
         },
       ],
     });
@@ -168,6 +172,62 @@ const FREE_BODY = {
     assert.strictEqual(result.body.code, REFUSAL.DUPLICATE_OPEN_PROSPECT);
     assert.deepStrictEqual(result.body.prospectIds, ['open-1']);
     assert.strictEqual(db.state.writes.length, 0, 'duplicate open prospect must not write');
+  }
+
+  {
+    const db = fakeDb({
+      prospects: [
+        {
+          id: 'open-matera',
+          phone: '698557489',
+          status: 'NOUVEAU',
+          source: 'SITE_WEB',
+          lastName: 'Mbarga',
+          calendarSlug: 'matera-chambre-b',
+          apartmentName: 'MATERA YAMEHOME - CHAMBRE STANDARD',
+          startDate: '2026-12-24',
+          endDate: '2026-12-26',
+        },
+      ],
+    });
+    const gallaghersBody = {
+      ...FREE_BODY,
+      apartment: 'GALLAGHERS CITY - CHAMBRE STANDARD SIMPLE',
+      calendarSlug: 'bgt-standard-a',
+      startDate: '2027-02-03',
+      endDate: '2027-02-05',
+    };
+    const result = await handleWhatsAppProspectSave(db, fakeReq({ body: gallaghersBody }), TEST_KEY);
+    assert.strictEqual(
+      result.status,
+      200,
+      'open prospect on another lodging must not block a Gallaghers save'
+    );
+    assert.strictEqual(result.body.ok, true);
+    assert.strictEqual(result.body.calendarSlug, 'bgt-standard-a');
+    assert.strictEqual(db.state.writes.length, 1);
+  }
+
+  {
+    const db = fakeDb({
+      prospects: [
+        {
+          id: 'open-same-unit',
+          phone: '698557489',
+          status: 'NOUVEAU',
+          lastName: 'Mbarga',
+          calendarSlug: 'matera-deluxe',
+          apartmentName: 'MATERA YAMEHOME - APPARTEMENT DELUXE',
+          startDate: '2027-01-12',
+          endDate: '2027-01-15',
+        },
+      ],
+    });
+    const result = await handleWhatsAppProspectSave(db, fakeReq({ body: FREE_BODY }), TEST_KEY);
+    assert.strictEqual(result.status, 409, 'same lodging and overlapping dates must still 409');
+    assert.strictEqual(result.body.code, REFUSAL.DUPLICATE_OPEN_PROSPECT);
+    assert.deepStrictEqual(result.body.prospectIds, ['open-same-unit']);
+    assert.strictEqual(db.state.writes.length, 0);
   }
 
   {

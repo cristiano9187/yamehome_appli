@@ -27,6 +27,7 @@ function mapProspectDoc(doc) {
     apartmentName: d.apartmentName != null ? String(d.apartmentName) : '',
     calendarSlug: d.calendarSlug != null ? String(d.calendarSlug) : '',
     source: d.source != null ? String(d.source) : '',
+    status: d.status != null ? String(d.status) : '',
     startDate: d.startDate != null ? String(d.startDate) : '',
     endDate: d.endDate != null ? String(d.endDate) : '',
     totalStayPrice:
