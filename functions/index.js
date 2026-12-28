@@ -23,6 +23,7 @@ const {
 } = require('./prospectNotifications');
 const { sendReceiptCreatedWhatsApp } = require('./receiptNotifications');
 const { sendReceiptCopyToClient, SMTP_FROM_EMAIL } = require('./receiptCopySend');
+const { assertStaffCaller } = require('./staffAuth');
 const { sendCleaningAnomalieWhatsApp } = require('./cleaningNotifications');
 const { detectNewCheckIns, sendCheckInValidatedEmail } = require('./checkInNotifications');
 const { notifyTicketAssignee, notifyTicketComment } = require('./ticketNotifications');
@@ -82,30 +83,6 @@ function clampStr(s, max) {
   if (typeof s !== 'string') return '';
   const t = s.trim();
   return t.length > max ? t.slice(0, max) : t;
-}
-
-const MAIN_ADMIN_EMAILS = new Set(['christian.yamepi@gmail.com', 'cyamepi@gmail.com']);
-
-/** Même règle d’accès que Firestore `isAgent()` : staff approuvé uniquement. */
-async function assertStaffCaller(auth) {
-  if (!auth || !auth.uid) {
-    throw new HttpsError('unauthenticated', 'Connexion requise');
-  }
-  const email = String((auth.token && auth.token.email) || '')
-    .trim()
-    .toLowerCase();
-  if (MAIN_ADMIN_EMAILS.has(email)) return;
-
-  const userSnap = await db.collection('users').doc(auth.uid).get();
-  if (userSnap.exists) {
-    const u = userSnap.data() || {};
-    if (u.isApproved === true || u.role === 'admin') return;
-  }
-  if (email) {
-    const authz = await db.collection('authorized_emails').doc(email).get();
-    if (authz.exists) return;
-  }
-  throw new HttpsError('permission-denied', 'Accès staff requis');
 }
 
 async function loadReceiptForCopy(receiptDocId) {
@@ -256,7 +233,7 @@ exports.sendReceiptCopyToClient = onCall(
     invoker: 'public',
   },
   async (request) => {
-    await assertStaffCaller(request.auth);
+    await assertStaffCaller(request.auth, db, HttpsError);
 
     const payload = request.data || {};
     const receiptDocId = clampStr(String(payload.receiptDocId || ''), 80);
