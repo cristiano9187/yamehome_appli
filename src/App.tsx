@@ -760,7 +760,7 @@ export default function App() {
         const snap = await getDocs(q);
         if (!snap.empty) {
           const data = snap.docs[0].data() as ReceiptData;
-          setFormData(flattenStaySegmentsIfSingleton({ ...data }));
+          setFormData(flattenStaySegmentsIfSingleton({ ...data, id: snap.docs[0].id }));
           setIsProformaMode(false);
           setIsReadOnly(true);
           // Deep-link WhatsApp / partage `?id=<receiptId>` : ouvrir l’aperçu reçu (pas le calendrier).
@@ -1541,12 +1541,17 @@ export default function App() {
 
     setIsSendingReceiptCopy(true);
     try {
-      const { sendSavedReceiptCopyToClient, describeReceiptCopyResult } = await import('./utils/sendReceiptCopy');
+      const { sendSavedReceiptCopyToClient, describeReceiptCopyResult, receiptCopySendSucceeded } = await import('./utils/sendReceiptCopy');
       const result = await sendSavedReceiptCopyToClient(formData, {
         showPaymentMethods: showReceiptPaymentMethods,
       });
       const described = describeReceiptCopyResult(result);
-      setAlertType(described.type);
+      if (!receiptCopySendSucceeded(result) || described.type !== 'success') {
+        setAlertType('error');
+        setAlertMessage(described.message || "L'envoi de la copie du reçu a échoué. Veuillez réessayer.");
+        return;
+      }
+      setAlertType('success');
       setAlertMessage(described.message);
     } catch (err) {
       console.error('Échec de l’envoi de la copie du reçu :', err);
